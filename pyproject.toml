@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "Observability, evals and investigation for AI apps you did not build. Local-first, standard library only."
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 dependencies = []
 
 [project.optional-dependencies]

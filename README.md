@@ -144,6 +144,10 @@ tests/             unittest suite (stdlib only)
 python -m unittest discover -s tests -v
 ```
 
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 LucianoAdonis.
+
 ## Credits and references
 
 - Braintrust's public documentation, as the functional reference. No code,
