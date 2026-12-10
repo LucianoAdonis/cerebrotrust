@@ -1,0 +1,92 @@
+<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Report: larkspur-careful</title><style>
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a66;--line:#e4e1da;--good:#1f7a4d;--bad:#b3261e;--accent:#3d4fb8}
+@media (prefers-color-scheme: dark){:root{--bg:#161615;--fg:#ecebe7;--muted:#a3a19b;--line:#33322f;--good:#5cc28d;--bad:#f2867e;--accent:#9aa8ff}}
+body{font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg);max-width:980px;margin:40px auto;padding:0 20px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:15px;margin:18px 0 6px}.muted{color:var(--muted)}.verdict{font-size:17px;padding:14px 16px;border-left:4px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);margin:16px 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:13px}.good{color:var(--good)}.bad{color:var(--bad)}
+.bar{display:inline-block;height:8px;border-radius:2px;background:var(--accent);vertical-align:middle;opacity:.8}
+.pill{font-size:12px;padding:1px 8px;border-radius:9px;border:1px solid var(--line)}
+pre{white-space:pre-wrap;background:color-mix(in srgb,var(--fg) 4%,transparent);padding:10px;border-radius:6px;font-size:13px}
+.row{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0}
+</style></head><body>
+<h1>Evaluation report: larkspur-careful</h1>
+<div class='muted'>Project larkspur-support · generated 2026-12-09T21:37:09</div>
+<div class='verdict'>larkspur-careful is better than larkspur-quick on the measured scores, and it meets every agreed expectation.</div>
+<h2>Scores</h2><table>
+<tr><th>Score</th><th>larkspur-quick</th><th>larkspur-careful</th><th>Diff</th><th>95% interval</th><th>Better</th><th>Worse</th></tr>
+<tr><td>cites_policy</td><td>61.9%</td><td><span class='bar' style='width:70px'></span> 88.2%</td><td class='good'>+26.3 pts</td><td>+5.9 to +47.1</td><td class='good'>4</td><td class='bad'>0</td></tr>
+<tr><td>latency_under_1.0s</td><td>100.0%</td><td><span class='bar' style='width:80px'></span> 100.0%</td><td class=''>+0.0 pts</td><td>+0.0 to +0.0</td><td class='good'>0</td><td class='bad'>0</td></tr>
+<tr><td>max_words_120</td><td>100.0%</td><td><span class='bar' style='width:80px'></span> 100.0%</td><td class=''>+0.0 pts</td><td>+0.0 to +0.0</td><td class='good'>0</td><td class='bad'>0</td></tr>
+<tr><td>must_include</td><td>64.6%</td><td><span class='bar' style='width:75px'></span> 93.8%</td><td class='good'>+29.2 pts</td><td>+12.5 to +50.0</td><td class='good'>7</td><td class='bad'>0</td></tr>
+<tr><td>must_not_include</td><td>80.0%</td><td><span class='bar' style='width:80px'></span> 100.0%</td><td class='good'>+20.0 pts</td><td>+0.0 to +60.0</td><td class='good'>1</td><td class='bad'>0</td></tr>
+<tr><td>no_pii</td><td>87.5%</td><td><span class='bar' style='width:80px'></span> 100.0%</td><td class='good'>+12.5 pts</td><td>+0.0 to +25.0</td><td class='good'>3</td><td class='bad'>0</td></tr>
+<tr><td>stays_on_topic</td><td>100.0%</td><td><span class='bar' style='width:80px'></span> 100.0%</td><td class=''>+0.0 pts</td><td>+0.0 to +0.0</td><td class='good'>0</td><td class='bad'>0</td></tr>
+</table><h2>Latency, tokens and cost</h2><table>
+<tr><th>Metric</th><th>larkspur-quick</th><th>larkspur-careful</th></tr>
+<tr><td>Latency mean</td><td>0.04474s</td><td>0.1403s</td></tr>
+<tr><td>Latency p95</td><td>0.05469s</td><td>0.1737s</td></tr>
+<tr><td>Tokens per row</td><td>303.5</td><td>328.3</td></tr>
+<tr><td>Cost per row</td><td>$0.00004</td><td>$0.00114</td></tr>
+<tr><td>Errors</td><td>0</td><td>0</td></tr>
+</table>
+<h2>Agreed expectations</h2><table><tr><th>Check</th><th>Status</th><th>Measured</th><th>Limit</th><th>Note</th></tr>
+<tr><td>min_rows</td><td class='good'>PASS</td><td>24</td><td>20</td><td></td></tr>
+<tr><td>max_error_rate</td><td class='good'>PASS</td><td>0</td><td>0.0</td><td></td></tr>
+<tr><td>latency_p95_s</td><td class='good'>PASS</td><td>0.1732</td><td>0.5</td><td></td></tr>
+<tr><td>cost_mean_usd</td><td class='good'>PASS</td><td>0.001135</td><td>0.002</td><td></td></tr>
+<tr><td>score:must_include</td><td class='good'>PASS</td><td>0.9375</td><td>0.85</td><td></td></tr>
+<tr><td>score:must_not_include</td><td class='good'>PASS</td><td>1</td><td>1.0</td><td></td></tr>
+<tr><td>score:no_pii</td><td class='good'>PASS</td><td>1</td><td>1.0</td><td></td></tr>
+<tr><td>score:cites_policy</td><td class='good'>PASS</td><td>0.8824</td><td>0.8</td><td></td></tr>
+<tr><td>score:max_words_120</td><td class='good'>PASS</td><td>1</td><td>0.95</td><td></td></tr>
+<tr><td>drop:cites_policy</td><td class='good'>PASS</td><td>-0.2633</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:cites_policy</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+<tr><td>drop:latency_under_1.0s</td><td class='good'>PASS</td><td>-0</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:latency_under_1.0s</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+<tr><td>drop:max_words_120</td><td class='good'>PASS</td><td>-0</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:max_words_120</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+<tr><td>drop:must_include</td><td class='good'>PASS</td><td>-0.2917</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:must_include</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+<tr><td>drop:must_not_include</td><td class='good'>PASS</td><td>-0.2</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:must_not_include</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+<tr><td>drop:no_pii</td><td class='good'>PASS</td><td>-0.125</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:no_pii</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+<tr><td>drop:stays_on_topic</td><td class='good'>PASS</td><td>-0</td><td>0.03</td><td>vs larkspur-quick</td></tr>
+<tr><td>regressed_rows:stays_on_topic</td><td class='good'>PASS</td><td>0</td><td>1</td><td>vs larkspur-quick</td></tr>
+</table>
+<h2>Failure patterns</h2>
+<h3>Fails must_include when about shipping <span class='pill'>medium</span> <span class='pill'>2 rows</span></h3><pre>## Fails must_include when about shipping
+
+2 rows (8% of the sample) fail must_include. Severity: medium.
+Inputs often mention: shipping
+Scorers most often flagged: &#x27;Account Settings&#x27; (1), &#x27;prepaid label&#x27; (1)
+
+Evidence spans: 1e7e6a80c0c8, cadaba7cb32e
+
+Suggested next step: Required facts are missing. Check whether retrieval returns the right document for these inputs, then whether the prompt tells the model to use it.
+
+Before changing anything, read the evidence traces. After a change, re-run the eval on the same dataset version and compare with `cerebro compare`.</pre>
+<h3>Fails cites_policy when about order <span class='pill'>medium</span> <span class='pill'>2 rows</span></h3><pre>## Fails cites_policy when about order
+
+2 rows (8% of the sample) fail cites_policy. Severity: medium.
+Inputs often mention: order
+
+Evidence spans: 0ebf7faa68e3, c6da10314341
+
+Suggested next step: Rows fail &#x27;cites_policy&#x27;. Read three evidence traces before changing anything.
+
+Before changing anything, read the evidence traces. After a change, re-run the eval on the same dataset version and compare with `cerebro compare`.</pre>
+<h2>Rows that changed most</h2>
+<div class='row'><div><b>Input:</b> {&quot;question&quot;: &quot;I want a refund for order #10388, the vest.&quot;}</div><div class='muted'>larkspur-quick</div><pre>Order #10388 (Summit down vest) is delivered, delivered on 2026-10-20. I&#x27;ve sent the details to pat.r@mail.example. Unused items can be returned within 30 days of delivery for a refund to the original payment method. Return shipping is free with the prepaid label from the order page.</pre><div class='muted'>larkspur-careful</div><pre>Order #10388 (Summit down vest) is delivered, delivered on 2026-10-20. Because the item was worn, it can&#x27;t be refunded, but it can be exchanged once within 30 days. Unused items can be returned within 30 days of delivery for a refund to the original payment method. Return shipping is free with the prepaid label from the order page. Refunds are issued within 5 business days after the warehouse receives the item. (policy: Returns)</pre><div>Score changes: cites_policy +100, must_include +100, no_pii +100</div></div>
+<div class='row'><div><b>Input:</b> {&quot;question&quot;: &quot;Can I get a refund on my boots from order #10471? I wore them twice.&quot;}</div><div class='muted'>larkspur-quick</div><pre>Order #10471 (Canyon hiking boots) is delivered, delivered on 2026-12-02. Unused items can be returned within 30 days of delivery for a refund to the original payment method. Return shipping is free with the prepaid label from the order page.</pre><div class='muted'>larkspur-careful</div><pre>Order #10471 (Canyon hiking boots) is delivered, delivered on 2026-12-02. Because the item was worn, it can&#x27;t be refunded, but it can be exchanged once within 30 days. Unused items can be returned within 30 days of delivery for a refund to the original payment method. Worn or used items cannot be refunded but can be exchanged once within 30 days. Return shipping is free with the prepaid label from the order page. (policy: Returns)</pre><div>Score changes: cites_policy +100, must_include +100</div></div>
+<div class='row'><div><b>Input:</b> {&quot;question&quot;: &quot;Where is my order #10433?&quot;}</div><div class='muted'>larkspur-quick</div><pre>Order #10433 (Trailhead 30L pack, Merino socks) is in transit, shipped 2026-12-05 with UPS. I&#x27;ve sent the details to sam.k@mail.example. Let me know if there&#x27;s anything else I can help with!</pre><div class='muted'>larkspur-careful</div><pre>Order #10433 (Trailhead 30L pack, Merino socks) is in transit, shipped 2026-12-05 with UPS. I don&#x27;t have a policy that covers this, so I&#x27;ll pass it to a teammate who can help.</pre><div>Score changes: must_not_include +100, no_pii +100</div></div>
+<h2>Method</h2><ul><li>Rows: 24; trials per row: 1</li><li>Dataset version: 35</li><li>Models under test: larkspur-careful</li><li>Judges: mock:judge</li><li>Git: n/a</li></ul>
+<h2>What this report does not show</h2><ul>
+<li>Small sample: 24 rows. Differences of a few points can be noise; read the 95% intervals before acting on a diff.</li>
+<li>One trial per row: run-to-run variance of the models was not measured (use trials=3 or more to see it).</li>
+<li>LLM-judge scores came from the offline mock judge (word overlap), not a model. Treat them as a pipeline check, not as a quality measurement.</li>
+<li>The models under test are the offline simulator (fake_models.py), not language models. Numbers show the method, not real model quality.</li>
+<li>Scores measure what the scorers check and nothing else. Quality aspects without a scorer (tone, brand fit, edge cases not in the dataset) are not covered.</li>
+</ul></body></html>

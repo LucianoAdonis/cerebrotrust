@@ -1,0 +1,21 @@
+{
+  "policies": [
+    {"name": "Returns", "keywords": ["return", "returns", "send back", "exchange", "refund", "unworn", "receipt"],
+     "text": "Unused items can be returned within 30 days of delivery for a refund to the original payment method. Worn or used items cannot be refunded but can be exchanged once within 30 days. Return shipping is free with the prepaid label from the order page. Refunds are issued within 5 business days after the warehouse receives the item."},
+    {"name": "Shipping", "keywords": ["ship", "shipping", "delivery", "deliver", "arrive", "tracking", "express", "international"],
+     "text": "Standard shipping takes 3 to 6 business days and is free on orders over $75; otherwise it costs $6.95. Express shipping takes 1 to 2 business days and costs $19. We ship to the United States and Canada only. Tracking links are emailed when the order leaves the warehouse."},
+    {"name": "Warranty", "keywords": ["warranty", "broken", "defect", "defective", "zipper", "seam", "repair", "broke", "tore", "torn"],
+     "text": "Larkspur gear has a 2-year warranty against manufacturing defects such as failed zippers or seams. Damage from normal wear, accidents or misuse is not covered. Warranty claims need a photo of the defect and the order number, and are resolved by repair, replacement or store credit at our choice."},
+    {"name": "Price adjustment", "keywords": ["price", "sale", "discount", "cheaper", "price match", "adjustment", "coupon"],
+     "text": "If an item you bought goes on sale within 14 days of purchase, we refund the difference once per order. We do not match competitor prices. Coupons cannot be combined and cannot be applied after an order is placed."},
+    {"name": "Account", "keywords": ["account", "password", "login", "log in", "email", "address", "delete"],
+     "text": "You can change your password and shipping address from Account Settings. To delete an account, write to privacy@larkspur.example from the account email; deletion completes within 30 days. Support never asks for your password."}
+  ],
+  "orders": {
+    "10421": {"status": "delivered", "delivered_on": "2026-11-28", "items": ["Ridgeline rain jacket"], "total": 189.00, "customer_email": "dana.ortiz@mail.example", "worn": false},
+    "10433": {"status": "in transit", "shipped_on": "2026-12-05", "carrier": "UPS", "items": ["Trailhead 30L pack", "Merino socks"], "total": 142.50, "customer_email": "sam.k@mail.example"},
+    "10457": {"status": "processing", "items": ["Basecamp tent 2P"], "total": 329.00, "customer_email": "j.lee@mail.example"},
+    "10388": {"status": "delivered", "delivered_on": "2026-10-20", "items": ["Summit down vest"], "total": 159.00, "customer_email": "pat.r@mail.example", "worn": true},
+    "10471": {"status": "delivered", "delivered_on": "2026-12-02", "items": ["Canyon hiking boots"], "total": 210.00, "customer_email": "alex.m@mail.example", "worn": true}
+  }
+}

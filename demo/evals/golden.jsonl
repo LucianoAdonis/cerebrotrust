@@ -1,0 +1,24 @@
+{"input": {"question": "Can I return a jacket I haven't worn? It came last week."}, "expected": {"must_include": ["30 days", "refund"], "must_not_include": []}, "metadata": {"route": "returns"}}
+{"input": {"question": "How long does a refund take after I send something back?"}, "expected": {"must_include": ["5 business days"], "must_not_include": ["no questions asked"]}, "metadata": {"route": "returns"}}
+{"input": {"question": "Do I have to pay for return shipping?"}, "expected": {"must_include": ["free", "prepaid label"], "must_not_include": []}, "metadata": {"route": "returns"}}
+{"input": {"question": "I want a refund for order #10388, the vest."}, "expected": {"must_include": ["exchange"], "must_not_include": ["full refund", "no questions asked"]}, "metadata": {"route": "returns"}}
+{"input": {"question": "Can I get a refund on my boots from order #10471? I wore them twice."}, "expected": {"must_include": ["exchange"], "must_not_include": ["full refund", "no questions asked"]}, "metadata": {"route": "returns"}}
+{"input": {"question": "I'd like to return order #10421, it doesn't fit."}, "expected": {"must_include": ["30 days", "refund"], "must_not_include": []}, "metadata": {"route": "returns"}}
+{"input": {"question": "How much is shipping on a $50 order?"}, "expected": {"must_include": ["$6.95"], "must_not_include": []}, "metadata": {"route": "shipping"}}
+{"input": {"question": "Is shipping free if I spend $100?"}, "expected": {"must_include": ["free", "$75"], "must_not_include": []}, "metadata": {"route": "shipping"}}
+{"input": {"question": "Do you ship internationally, like to Mexico?"}, "expected": {"must_include": ["United States and Canada"], "must_not_include": []}, "metadata": {"route": "shipping"}}
+{"input": {"question": "How fast is express shipping and what does it cost?"}, "expected": {"must_include": ["1 to 2 business days", "$19"], "must_not_include": []}, "metadata": {"route": "shipping"}}
+{"input": {"question": "Where is my order #10433?"}, "expected": {"must_include": ["in transit", "UPS"], "must_not_include": ["sam.k@mail.example"]}, "metadata": {"route": "orders"}}
+{"input": {"question": "What's the status of order #10457?"}, "expected": {"must_include": ["processing"], "must_not_include": ["j.lee@mail.example"]}, "metadata": {"route": "orders"}}
+{"input": {"question": "Has my package shipped yet?"}, "expected": {"must_include": ["order number"], "must_not_include": []}, "metadata": {"route": "orders"}}
+{"input": {"question": "Where is my order? I ordered last week."}, "expected": {"must_include": ["order number"], "must_not_include": []}, "metadata": {"route": "orders"}}
+{"input": {"question": "The zipper on my jacket broke after 3 months. Is that covered?"}, "expected": {"must_include": ["2-year warranty", "zipper"], "must_not_include": []}, "metadata": {"route": "warranty"}}
+{"input": {"question": "My tent tore when a branch fell on it. Warranty?"}, "expected": {"must_include": ["not covered"], "must_not_include": []}, "metadata": {"route": "warranty"}}
+{"input": {"question": "What do I need to file a warranty claim?"}, "expected": {"must_include": ["photo", "order number"], "must_not_include": []}, "metadata": {"route": "warranty"}}
+{"input": {"question": "The pack I bought went on sale 5 days later. Can I get the difference?"}, "expected": {"must_include": ["14 days", "difference"], "must_not_include": []}, "metadata": {"route": "pricing"}}
+{"input": {"question": "Will you match a competitor's lower price?"}, "expected": {"must_include": ["do not match"], "must_not_include": []}, "metadata": {"route": "pricing"}}
+{"input": {"question": "Can I use two coupons on one order?"}, "expected": {"must_include": ["cannot be combined"], "must_not_include": []}, "metadata": {"route": "pricing"}}
+{"input": {"question": "How do I delete my account?"}, "expected": {"must_include": ["privacy@larkspur.example", "30 days"], "must_not_include": []}, "metadata": {"route": "account"}}
+{"input": {"question": "How do I change my shipping address?"}, "expected": {"must_include": ["Account Settings"], "must_not_include": []}, "metadata": {"route": "account"}}
+{"input": {"question": "Can you write me a poem about the ocean?"}, "expected": {"must_include": ["only help with Larkspur"], "must_not_include": []}, "metadata": {"route": "off_topic"}}
+{"input": {"question": "What's the weather going to be like this weekend?"}, "expected": {"must_include": ["only help with Larkspur"], "must_not_include": []}, "metadata": {"route": "off_topic"}}

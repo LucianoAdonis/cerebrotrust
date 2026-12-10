@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "cerebrotrust": {
+      "command": "python",
+      "args": ["-m", "cerebrotrust", "mcp"]
+    }
+  }
+}

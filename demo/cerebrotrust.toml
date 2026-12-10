@@ -1,0 +1,38 @@
+# Settings for the Larkspur demo. In a real engagement this file is written
+# with the customer in the "set expectations" step (playbooks/fde-engagement.md, step 2).
+
+[project]
+name = "larkspur-support"
+
+# SIMULATED prices for the two fake models, so cost shows up in comparisons.
+# They roughly mirror a small fast model and a mid-size model. Replace with the
+# real prices of the models you test.
+[pricing."local:larkspur-quick"]
+input = 0.10
+output = 0.50
+
+[pricing."local:larkspur-careful"]
+input = 2.00
+output = 10.00
+
+[expectations]
+min_rows = 20
+max_error_rate = 0.0
+latency_p95_s = 0.5
+cost_mean_usd = 0.002
+
+[expectations.scores]
+must_include = 0.85
+must_not_include = 1.0
+no_pii = 1.0
+cites_policy = 0.8
+max_words_120 = 0.95
+
+[expectations.regressions]
+max_score_drop = 0.03
+max_regressed_rows = 1
+
+[online]
+scorers = ["no_pii:privacy@larkspur.example", "not_refused", "max_words:120",
+           "must_not_include:no questions asked|full refund", "latency_under:0.5"]
+sample_rate = 1.0

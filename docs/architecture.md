@@ -1,0 +1,80 @@
+# Architecture
+
+```
+ customer app ──(base URL)──> cerebro proxy ──> model API      any language, zero code
+ customer app ──import──> autopatch / wrap_* / @traced          Python, in process
+ other language ──POST /v1/spans──> cerebro serve               JS SDK or your own
+                         │
+                         ▼
+              Cerebrostore (one SQLite file, WAL)
+     spans · experiments · datasets + events + snapshots · feedback · pattern_runs
+                         │
+   ┌──────────┬──────────┼───────────┬────────────┬───────────┐
+   Eval()   compare   score-logs   patterns     report      gate
+   │                                                         │
+   viewer (cerebro serve)      MCP server (agents)      CI exit code
+```
+
+## Data model
+
+**Span** (`spans`): `id, project, trace_id, parent_id, name, span_type
+(task|llm|tool|function|eval), source (log|experiment), experiment_id,
+row_key, input, output, expected, metadata, metrics, scores, tags, error,
+start_ts, end_ts, created`. JSON columns hold whatever the app produces.
+Metrics on `llm` spans: `prompt_tokens, completion_tokens, tokens, cost_usd,
+latency_s` (+ `time_to_first_byte_s` through the proxy). A trace is all spans
+with one `trace_id`; the root has no parent.
+
+**Experiment**: one run of `Eval()`. Its rows are root spans of type `eval`
+with `source=experiment`; each holds input, expected, output, scores, and
+task-level metrics rolled up from the `llm` spans underneath (calls, tokens,
+cost). The experiment stores git commit/branch/dirty, dataset id and version,
+baseline id, and a summary (score means, pass rates, latency percentiles,
+cost, comparison with the baseline).
+
+**Dataset**: append-only `dataset_events` (`upsert` or `delete`, with a
+global increasing `xact`). The version is the latest `xact`; any version is
+rebuilt by replaying events. `dataset_snapshots` names versions.
+
+**Scores** are floats in [0, 1] or `None` (not applicable, skipped, or the
+scorer failed). Scorer detail (missing phrases, judge reasons) is kept in
+`metadata.score_details`, which pattern discovery reads.
+
+## Key decisions
+
+- **Standard library only.** Installable anywhere, auditable in an afternoon.
+  The Anthropic SDK is an optional extra used only for `anthropic:` models.
+- **Context variables for nesting**, so spans nest across `await` and
+  threads started with `contextvars.copy_context()` (the eval runner does).
+- **Row alignment by dataset record id**, falling back to an input hash, so
+  edits to a row's expected answer do not break comparisons.
+- **Paired bootstrap** (2,000 resamples, fixed seed) for score differences:
+  cheap, assumption-light, and honest about small samples.
+- **Read-only SQL** for people and agents: single SELECT/WITH statement,
+  opened on a read-only connection.
+- **Judges see delimited data** (`[BEGIN OUTPUT] ... [END OUTPUT]`) and are
+  told it is never instructions; the mock judge lets CI run without a model.
+
+## Ideas taken from ARTEX (reference repo)
+
+ARTEX is a self-hosted autonomous pentest platform in Go. Its code is not
+used here; these ideas are:
+
+| ARTEX | Here |
+|---|---|
+| `llmrec`: a recording decorator around every provider call | `wrap_*`, `autopatch`, and the proxy record every model call the same way |
+| Context telemetry stores sizes and token counts, never prompt content, when bodies are off | `CEREBRO_CAPTURE=sizes` |
+| `report/quality.go`: an honest gap is printed, never dropped | the generated "What this report does not show" section |
+| Findings bound to captured traffic as evidence | pattern findings carry evidence span ids; datasets keep `origin` links |
+| `RSI.md`: live tasks propose, benchmarks adopt; owner approval per adoption; attribution to one module | the investigate skill's "traces propose, experiments decide, people adopt" |
+| Prompt-injection framing on tool output | judge prompts and the MCP server treat trace text as data |
+| Skills as `SKILL.md` with a trigger-rich description | `skills/*/SKILL.md` |
+
+## Extending
+
+- **A new scorer**: any function of `input, output, expected, metadata, span`
+  returning a float, `Score`, dict or `None`. Add it to `scorers.REGISTRY`
+  to name it in config.
+- **A new model backend**: a branch in `providers.complete`.
+- **A bigger store**: implement the methods of `store.Store` on Postgres or
+  ClickHouse; nothing else touches SQLite directly.

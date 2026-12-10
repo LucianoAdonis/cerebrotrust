@@ -1,0 +1,301 @@
+"""Automated reports: one experiment, or a comparison of two, as Markdown and HTML.
+
+The report is written for the person who has to decide (a customer lead, an
+engineering manager), so it opens with the verdict and the numbers behind it,
+then shows evidence, then method. Its last section lists what the report does
+not show. That section is generated from the data (sample size, judge type,
+missing costs, unmeasured checks) and is never left out: a report that hides
+its own weak spots is worth less than one that states them.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import html
+import json
+from typing import Any
+
+from . import expectations as X
+from . import patterns as P
+from .evals import compare
+from .store import Store
+
+
+def _pct(v: float | None) -> str:
+    return "n/a" if v is None else f"{v * 100:.1f}%"
+
+
+def _num(v: Any, unit: str = "") -> str:
+    if v is None:
+        return "n/a"
+    if isinstance(v, float):
+        return f"{v:.4g}{unit}"
+    return f"{v}{unit}"
+
+
+def _usd(v: float | None) -> str:
+    return "unknown" if v is None else f"${v:.5f}"
+
+
+def _short(v: Any, n: int = 280) -> str:
+    text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+    return text if len(text) <= n else text[: n - 1] + "…"
+
+
+def build(store: Store, experiment_ref: str, base_ref: str | None = None,
+          config: dict | None = None, project: str | None = None,
+          max_rows: int = 6) -> dict:
+    """Collect everything a report needs into one dict (also what ``--json`` prints)."""
+    exp = store.get_experiment(experiment_ref, project)
+    if exp is None:
+        raise KeyError(f"experiment {experiment_ref!r} not found")
+    base = store.get_experiment(base_ref, project) if base_ref else (
+        store.get_experiment(exp["base_experiment_id"]) if exp.get("base_experiment_id") else None)
+    summary = exp.get("summary") or {}
+    comp = compare(store, base["id"], exp["id"]) if base else None
+    if comp:
+        summary = {**summary, "comparison": {k: comp[k] for k in ("base", "grade", "scores", "metrics")}}
+    cfg = config or {}
+    checks = X.evaluate(summary, cfg.get("expectations", {})) if cfg.get("expectations") else []
+    findings = P.run(store, exp["project"], experiment_id=exp["id"], save=False)
+
+    spans = store.spans_for_experiment(exp["id"])
+    judges = sorted({(s.get("metadata") or {}).get("model") for s in spans
+                     if (s.get("metadata") or {}).get("role") == "judge"} - {None})
+    models = sorted({(s.get("metadata") or {}).get("model") for s in spans
+                     if s.get("span_type") == "llm" and (s.get("metadata") or {}).get("role") != "judge"}
+                    - {None})
+
+    notable = []
+    if comp:
+        ranked = sorted(comp["rows"], key=lambda r: sum(r["deltas"].values()))
+        notable = ranked[: max_rows // 2] + [r for r in ranked[::-1][: max_rows // 2]
+                                              if sum(r["deltas"].values()) > 0]
+        notable = [r for r in notable if any(abs(d) > 1e-9 for d in r["deltas"].values())]
+
+    gaps = []
+    rows = summary.get("rows", 0)
+    if rows < 30:
+        gaps.append(f"Small sample: {rows} rows. Differences of a few points can be noise; "
+                    "read the 95% intervals before acting on a diff.")
+    if (exp.get("metadata") or {}).get("trials", 1) == 1:
+        gaps.append("One trial per row: run-to-run variance of the models was not measured "
+                    "(use trials=3 or more to see it).")
+    if any(j.startswith("mock:") for j in judges):
+        gaps.append("LLM-judge scores came from the offline mock judge (word overlap), not a "
+                    "model. Treat them as a pipeline check, not as a quality measurement.")
+    if any(m.startswith("mock:") for m in models):
+        gaps.append("The system under test used mock models. Numbers describe the simulation, "
+                    "not a real model.")
+    if summary.get("metrics", {}).get("cost_total_usd") is None:
+        gaps.append("Cost is unknown for at least one model (no price configured), so cost "
+                    "totals are not shown.")
+    if not exp.get("dataset_id"):
+        gaps.append("The data was not a versioned dataset, so this exact run cannot be "
+                    "reproduced from the store alone.")
+    if any(c["status"] == "unmeasured" for c in checks):
+        gaps.append("Some expectations could not be measured: "
+                    + ", ".join(c["check"] for c in checks if c["status"] == "unmeasured") + ".")
+    if comp and (comp["only_in_base"] or comp["only_in_comparison"]):
+        gaps.append(f"{comp['only_in_base']} rows exist only in the baseline and "
+                    f"{comp['only_in_comparison']} only in this run; they are left out of diffs.")
+    gaps += [str(n) for n in (exp.get("metadata") or {}).get("notes", [])]
+    gaps.append("Scores measure what the scorers check and nothing else. Quality aspects "
+                "without a scorer (tone, brand fit, edge cases not in the dataset) are not covered.")
+
+    return {"experiment": exp, "base": base, "summary": summary, "comparison": comp,
+            "checks": checks, "gate_passed": X.gate_passed(checks) if checks else None,
+            "findings": findings, "judges": judges, "models": models, "notable_rows": notable,
+            "gaps": gaps, "generated": dt.datetime.now().isoformat(timespec="seconds")}
+
+
+def verdict(r: dict) -> str:
+    comp = r["comparison"]
+    parts = []
+    if comp:
+        grade = comp["grade"]
+        parts.append({"improvement": f"{r['experiment']['name']} is better than {comp['base']['name']} "
+                                     "on the measured scores",
+                      "regression": f"{r['experiment']['name']} is worse than {comp['base']['name']} "
+                                    "on the measured scores",
+                      "tradeoff": f"{r['experiment']['name']} trades some scores for others against "
+                                  f"{comp['base']['name']}",
+                      "tie": f"{r['experiment']['name']} and {comp['base']['name']} score the same"}[grade])
+    if r["gate_passed"] is not None:
+        failed = [c["check"] for c in r["checks"] if c["status"] == "fail"]
+        parts.append("it meets every agreed expectation" if r["gate_passed"] else
+                     f"it misses {len(failed)} agreed expectation(s): {', '.join(failed)}")
+    return (", and ".join(parts) + ".") if parts else "No baseline or expectations to judge against."
+
+
+# ---------------------------------------------------------------- markdown
+def to_markdown(r: dict) -> str:
+    exp, s, comp = r["experiment"], r["summary"], r["comparison"]
+    out = [f"# Evaluation report: {exp['name']}", "",
+           f"Project `{exp['project']}` · generated {r['generated']}", "",
+           f"**Verdict:** {verdict(r)}", ""]
+    out += ["## Scores", ""]
+    if comp:
+        out += [f"| Score | {comp['base']['name']} | {exp['name']} | Diff | 95% interval | Better | Worse |",
+                "|---|---|---|---|---|---|---|"]
+        for n, c in comp["scores"].items():
+            ci = c.get("ci95")
+            ci_s = f"{ci[0] * 100:+.1f} to {ci[1] * 100:+.1f} pts" if ci else "n/a"
+            diff = f"{c['diff'] * 100:+.1f} pts" if c["diff"] is not None else "n/a"
+            out.append(f"| {n} | {_pct(c['base'])} | {_pct(c['comparison'])} | {diff} | {ci_s} "
+                       f"| {c['improvements']} | {c['regressions']} |")
+    else:
+        out += ["| Score | Mean | Pass rate | Rows |", "|---|---|---|---|"]
+        for n, v in s.get("scores", {}).items():
+            out.append(f"| {n} | {_pct(v['mean'])} | {_pct(v['pass_rate'])} | {v['n']} |")
+    out += ["", "## Latency, tokens and cost", ""]
+    m = s.get("metrics", {})
+    if comp:
+        a, b = comp["metrics"]["base"], comp["metrics"]["comparison"]
+        out += [f"| Metric | {comp['base']['name']} | {exp['name']} |", "|---|---|---|",
+                f"| Latency mean | {_num(a['latency_mean_s'], 's')} | {_num(b['latency_mean_s'], 's')} |",
+                f"| Latency p95 | {_num(a['latency_p95_s'], 's')} | {_num(b['latency_p95_s'], 's')} |",
+                f"| Tokens per row | {_num(a['tokens_mean'])} | {_num(b['tokens_mean'])} |",
+                f"| Cost per row | {_usd(a['cost_mean_usd'])} | {_usd(b['cost_mean_usd'])} |",
+                f"| Errors | {a['errors']} | {b['errors']} |"]
+    else:
+        out += ["| Metric | Value |", "|---|---|",
+                f"| Rows | {s.get('rows')} |", f"| Errors | {s.get('errors')} |",
+                f"| Latency mean / p95 | {_num(m.get('latency_mean_s'), 's')} / {_num(m.get('latency_p95_s'), 's')} |",
+                f"| Tokens total | {m.get('tokens_total')} |",
+                f"| Cost total | {_usd(m.get('cost_total_usd'))} |"]
+    if r["checks"]:
+        out += ["", "## Agreed expectations", "",
+                "| Check | Status | Measured | Limit | Note |", "|---|---|---|---|---|"]
+        for c in r["checks"]:
+            meas = f"{c['measured']:.4g}" if isinstance(c["measured"], float) else c["measured"]
+            out.append(f"| {c['check']} | {c['status'].upper()} | {meas} | {c['limit']} | {c['detail']} |")
+    out += ["", "## Failure patterns", ""]
+    if r["findings"]:
+        for f in r["findings"][:5]:
+            out += [f"### {f['title']} ({f['severity']}, {f['count']} rows)", "", f["brief"].split("\n", 2)[-1], ""]
+    else:
+        out.append("No recurring failure pattern (at least two rows sharing a failure) was found.")
+    if r["notable_rows"]:
+        out += ["", "## Rows that changed most", ""]
+        for row in r["notable_rows"]:
+            deltas = ", ".join(f"{k} {v * 100:+.0f}" for k, v in row["deltas"].items() if abs(v) > 1e-9)
+            out += [f"**Input:** {_short(row['input'], 200)}", "",
+                    f"- {comp['base']['name']}: {_short(row['base_output'])}",
+                    f"- {exp['name']}: {_short(row['comparison_output'])}",
+                    f"- Score changes: {deltas}", ""]
+    out += ["## Method", "",
+            f"- Rows: {s.get('rows')}; trials per row: {(exp.get('metadata') or {}).get('trials', 1)}",
+            f"- Dataset version: {exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned'}",
+            f"- Models under test: {', '.join(r['models']) or 'not recorded'}",
+            f"- Judges: {', '.join(r['judges']) or 'none (code scorers only)'}",
+            f"- Git: {(exp.get('git') or {}).get('commit', 'n/a')[:12]}"
+            + (" (uncommitted changes)" if (exp.get("git") or {}).get("dirty") else ""),
+            "", "## What this report does not show", ""]
+    out += [f"- {g}" for g in r["gaps"]]
+    return "\n".join(out) + "\n"
+
+
+# -------------------------------------------------------------------- html
+_CSS = """
+:root{--bg:#fbfaf7;--fg:#1d1d1b;--muted:#6b6a66;--line:#e4e1da;--good:#1f7a4d;--bad:#b3261e;--accent:#3d4fb8}
+@media (prefers-color-scheme: dark){:root{--bg:#161615;--fg:#ecebe7;--muted:#a3a19b;--line:#33322f;--good:#5cc28d;--bad:#f2867e;--accent:#9aa8ff}}
+body{font:15px/1.55 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg);max-width:980px;margin:40px auto;padding:0 20px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:32px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:15px;margin:18px 0 6px}.muted{color:var(--muted)}.verdict{font-size:17px;padding:14px 16px;border-left:4px solid var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent);margin:16px 0}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:13px}.good{color:var(--good)}.bad{color:var(--bad)}
+.bar{display:inline-block;height:8px;border-radius:2px;background:var(--accent);vertical-align:middle;opacity:.8}
+.pill{font-size:12px;padding:1px 8px;border-radius:9px;border:1px solid var(--line)}
+pre{white-space:pre-wrap;background:color-mix(in srgb,var(--fg) 4%,transparent);padding:10px;border-radius:6px;font-size:13px}
+.row{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0}
+"""
+
+
+def _e(v: Any) -> str:
+    return html.escape(str(v))
+
+
+def _delta_cls(v: float | None) -> str:
+    if v is None or abs(v) < 1e-9:
+        return ""
+    return "good" if v > 0 else "bad"
+
+
+def to_html(r: dict) -> str:
+    exp, s, comp = r["experiment"], r["summary"], r["comparison"]
+    h = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
+         f"content='width=device-width,initial-scale=1'><title>Report: {_e(exp['name'])}</title>"
+         f"<style>{_CSS}</style></head><body>",
+         f"<h1>Evaluation report: {_e(exp['name'])}</h1>",
+         f"<div class='muted'>Project {_e(exp['project'])} · generated {_e(r['generated'])}</div>",
+         f"<div class='verdict'>{_e(verdict(r))}</div>", "<h2>Scores</h2><table>"]
+    if comp:
+        h.append(f"<tr><th>Score</th><th>{_e(comp['base']['name'])}</th><th>{_e(exp['name'])}</th>"
+                 "<th>Diff</th><th>95% interval</th><th>Better</th><th>Worse</th></tr>")
+        for n, c in comp["scores"].items():
+            ci = c.get("ci95")
+            ci_s = f"{ci[0] * 100:+.1f} to {ci[1] * 100:+.1f}" if ci else "n/a"
+            d = c["diff"]
+            h.append(f"<tr><td>{_e(n)}</td><td>{_pct(c['base'])}</td><td>"
+                     f"<span class='bar' style='width:{int((c['comparison'] or 0) * 80)}px'></span> "
+                     f"{_pct(c['comparison'])}</td><td class='{_delta_cls(d)}'>"
+                     f"{'n/a' if d is None else f'{d * 100:+.1f} pts'}</td><td>{ci_s}</td>"
+                     f"<td class='good'>{c['improvements']}</td><td class='bad'>{c['regressions']}</td></tr>")
+    else:
+        h.append("<tr><th>Score</th><th>Mean</th><th>Pass rate</th><th>Rows</th></tr>")
+        for n, v in s.get("scores", {}).items():
+            h.append(f"<tr><td>{_e(n)}</td><td><span class='bar' style='width:{int((v['mean'] or 0) * 80)}px'>"
+                     f"</span> {_pct(v['mean'])}</td><td>{_pct(v['pass_rate'])}</td><td>{v['n']}</td></tr>")
+    h.append("</table><h2>Latency, tokens and cost</h2><table>")
+    m = s.get("metrics", {})
+    if comp:
+        a, b = comp["metrics"]["base"], comp["metrics"]["comparison"]
+        h.append(f"<tr><th>Metric</th><th>{_e(comp['base']['name'])}</th><th>{_e(exp['name'])}</th></tr>")
+        for label, ka, fmt in (("Latency mean", "latency_mean_s", "s"), ("Latency p95", "latency_p95_s", "s"),
+                               ("Tokens per row", "tokens_mean", "")):
+            h.append(f"<tr><td>{label}</td><td>{_num(a[ka], fmt)}</td><td>{_num(b[ka], fmt)}</td></tr>")
+        h.append(f"<tr><td>Cost per row</td><td>{_usd(a['cost_mean_usd'])}</td><td>{_usd(b['cost_mean_usd'])}</td></tr>")
+        h.append(f"<tr><td>Errors</td><td>{a['errors']}</td><td>{b['errors']}</td></tr>")
+    else:
+        for label, val in (("Rows", s.get("rows")), ("Errors", s.get("errors")),
+                           ("Latency mean", _num(m.get("latency_mean_s"), "s")),
+                           ("Latency p95", _num(m.get("latency_p95_s"), "s")),
+                           ("Tokens total", m.get("tokens_total")), ("Cost total", _usd(m.get("cost_total_usd")))):
+            h.append(f"<tr><td>{label}</td><td>{_e(val)}</td></tr>")
+    h.append("</table>")
+    if r["checks"]:
+        h.append("<h2>Agreed expectations</h2><table><tr><th>Check</th><th>Status</th><th>Measured</th>"
+                 "<th>Limit</th><th>Note</th></tr>")
+        for c in r["checks"]:
+            cls = {"pass": "good", "fail": "bad"}.get(c["status"], "muted")
+            meas = f"{c['measured']:.4g}" if isinstance(c["measured"], float) else c["measured"]
+            h.append(f"<tr><td>{_e(c['check'])}</td><td class='{cls}'>{c['status'].upper()}</td>"
+                     f"<td>{_e(meas)}</td><td>{_e(c['limit'])}</td><td>{_e(c['detail'])}</td></tr>")
+        h.append("</table>")
+    h.append("<h2>Failure patterns</h2>")
+    if r["findings"]:
+        for f in r["findings"][:5]:
+            h.append(f"<h3>{_e(f['title'])} <span class='pill'>{f['severity']}</span> "
+                     f"<span class='pill'>{f['count']} rows</span></h3><pre>{_e(f['brief'])}</pre>")
+    else:
+        h.append("<p class='muted'>No recurring failure pattern was found.</p>")
+    if r["notable_rows"]:
+        h.append("<h2>Rows that changed most</h2>")
+        for row in r["notable_rows"]:
+            deltas = ", ".join(f"{k} {v * 100:+.0f}" for k, v in row["deltas"].items() if abs(v) > 1e-9)
+            h.append(f"<div class='row'><div><b>Input:</b> {_e(_short(row['input'], 220))}</div>"
+                     f"<div class='muted'>{_e(comp['base']['name'])}</div><pre>{_e(_short(row['base_output'], 600))}</pre>"
+                     f"<div class='muted'>{_e(exp['name'])}</div><pre>{_e(_short(row['comparison_output'], 600))}</pre>"
+                     f"<div>Score changes: {_e(deltas)}</div></div>")
+    git = exp.get("git") or {}
+    h.append("<h2>Method</h2><ul>"
+             f"<li>Rows: {s.get('rows')}; trials per row: {(exp.get('metadata') or {}).get('trials', 1)}</li>"
+             f"<li>Dataset version: {_e(exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned')}</li>"
+             f"<li>Models under test: {_e(', '.join(r['models']) or 'not recorded')}</li>"
+             f"<li>Judges: {_e(', '.join(r['judges']) or 'none (code scorers only)')}</li>"
+             f"<li>Git: {_e(git.get('commit', 'n/a')[:12])}{' (uncommitted changes)' if git.get('dirty') else ''}</li></ul>")
+    h.append("<h2>What this report does not show</h2><ul>")
+    h += [f"<li>{_e(g)}</li>" for g in r["gaps"]]
+    h.append("</ul></body></html>")
+    return "\n".join(h)

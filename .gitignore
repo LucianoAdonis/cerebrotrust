@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.cerebrotrust/
+*.db
+*.db-wal
+*.db-shm
+/reports/
+node_modules/
+.env

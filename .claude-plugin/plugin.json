@@ -1,0 +1,7 @@
+{
+  "name": "cerebrotrust",
+  "version": "0.1.0",
+  "description": "Skills for forward deployed engineers: instrument an existing AI app, set expectations, compare models, investigate failures and write reports, using the Cerebrotrust toolkit.",
+  "author": { "name": "LucianoAdonis" },
+  "keywords": ["evals", "observability", "llm", "fde", "tracing"]
+}

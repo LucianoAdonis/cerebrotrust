@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cerebrotrust"
+version = "0.1.0"
+description = "Observability, evals and investigation for AI apps you did not build. Local-first, standard library only."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+anthropic = ["anthropic"]
+
+[project.scripts]
+cerebro = "cerebrotrust.cli:main"
+
+[tool.setuptools]
+packages = ["cerebrotrust"]
+
+[tool.setuptools.package-data]
+cerebrotrust = ["ui.html"]

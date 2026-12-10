@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+  eval-gate:
+    # The pattern a customer repo copies: run the eval, then gate on the agreed
+    # expectations. Here it runs the offline demo, so it needs no secrets.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Demo end to end
+        run: python demo/run_demo.py
+      - name: Gate the candidate model
+        working-directory: demo
+        run: python -m cerebrotrust --db .cerebrotrust/cerebro.db gate larkspur-careful --strict
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: demo/reports/
