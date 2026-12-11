@@ -300,6 +300,95 @@ def cmd_mcp(args, cfg) -> int:
     return 0
 
 
+def cmd_skills(args, cfg) -> int:
+    from . import skills as K
+    skills = K.load_all()
+    if args.action == "list":
+        if args.json:
+            _print([{**K.summary([s])[0], "digest": s["digest"], "problems": s["problems"]}
+                     for s in skills], True)
+        else:
+            for s in skills:
+                flag = f"  [INVALID: {'; '.join(s['problems'])}]" if s["problems"] else ""
+                print(f"{s['name']}{flag}\n    {s['description'][:150]}")
+        return 1 if any(s["problems"] for s in skills) else 0
+    if args.action == "show":
+        if not args.name:
+            print("usage: cerebro skills show NAME", file=sys.stderr)
+            return 2
+        sys.stdout.write(K.get(args.name)["raw"].decode("utf-8"))
+        return 0
+    if args.action == "index":
+        _print(K.discovery_index(skills, args.base), True)
+        return 0
+    res = K.export(args.out or "agent-skills", base=args.base)
+    print(json.dumps(res))
+    return 0
+
+
+def cmd_replay(args, cfg) -> int:
+    from . import replay as RP
+    if args.action == "export":
+        if not args.out:
+            print("usage: cerebro replay export --out FIXTURES.jsonl [--tool NAME ...]", file=sys.stderr)
+            return 2
+        names = dict(a.split("=", 1) for a in (args.arg_name or []))
+        fx = RP.fixtures_from_store(get_store(), _project(args, cfg), args.tool, args.source,
+                                    args.limit, names)
+        n = RP.write_fixtures(args.out, fx)
+        print(json.dumps({"fixtures": n, "tools": sorted({f["tool"] for f in fx}), "out": args.out,
+                          "review": "tool output can carry customer data; review before committing"}))
+        return 0 if n else 1
+    if not args.fixtures:
+        print("usage: cerebro replay serve FIXTURES.jsonl", file=sys.stderr)
+        return 2
+    RP.serve(RP.Replay(RP.load_fixtures(args.fixtures), args.misses))
+    return 0
+
+
+def cmd_shadow(args, cfg) -> int:
+    from . import shadow as SH
+    store = get_store()
+    project = _project(args, cfg)
+    specs = args.scorers or []
+    if not specs:
+        print("give --scorers: the same scorers the agent's eval used", file=sys.stderr)
+        return 2
+    ds = Dataset(project, args.dataset, store)
+    if ds.version is None:
+        print(f"dataset {args.dataset!r} not found in project {project!r}", file=sys.stderr)
+        return 2
+    result, coverage = SH.human_baseline(project, ds, [online.parse_scorer_spec(s) for s in specs],
+                                         args.field, args.name, store)
+    print(json.dumps({"human_baseline": result.name, "coverage": coverage}))
+    if args.agent:
+        sbs = SH.side_by_side(store, result.id, args.agent)
+        if args.json:
+            _print(sbs, True)
+        else:
+            c = sbs["comparison"]
+            print(f"{c['base']['name']} (human) -> {c['comparison']['name']} (agent), "
+                  f"{c['aligned_rows']} aligned rows")
+            for n, sc in c["scores"].items():
+                b, a = sc.get("base"), sc.get("comparison")
+                fmt = lambda v: "unmeasured" if v is None else f"{v * 100:.1f}%"  # noqa: E731
+                print(f"  {n:<28} {fmt(b):>10} -> {fmt(a):<10} better={sc['improvements']} "
+                      f"worse={sc['regressions']}")
+            print(f"  agent at or above human on: {', '.join(sbs['agent_at_or_above_human']) or 'none'}")
+            for c in sbs["caveats"]:
+                print(f"  note: {c}")
+    return 0
+
+
+def cmd_watch(args, cfg) -> int:
+    from . import watch as W
+    try:
+        return W.run(get_store(), _project(args, cfg), cfg, args.window, args.strict, args.json)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cerebro", description="Observability and evals for AI apps.")
     p.add_argument("--db", help="store path (default $CEREBRO_DB or ./.cerebrotrust/cerebro.db)")
@@ -399,6 +488,45 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("mcp", help="MCP server over stdio for agents")
     s.set_defaults(fn=cmd_mcp)
+
+    s = sub.add_parser("skills", help="list, show or publish the agent skills")
+    s.add_argument("action", choices=["list", "show", "index", "export"])
+    s.add_argument("name", nargs="?")
+    s.add_argument("--out", help="for export: folder to write (index.json + <name>/SKILL.md)")
+    s.add_argument("--base", default="/.well-known/agent-skills",
+                   help="URL path the SKILL.md files are served under")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_skills)
+
+    s = sub.add_parser("replay", help="replay recorded tool calls as a mock MCP server")
+    s.add_argument("action", choices=["export", "serve"])
+    s.add_argument("fixtures", nargs="?", help="for serve: fixtures JSONL")
+    s.add_argument("--project")
+    s.add_argument("--out", help="for export: fixtures JSONL to write")
+    s.add_argument("--tool", action="append", help="only this tool (repeatable)")
+    s.add_argument("--arg-name", action="append",
+                   help="tool=name: argument name for tools traced with one bare argument")
+    s.add_argument("--source", default="log", choices=["log", "experiment"])
+    s.add_argument("--limit", type=int, default=5000)
+    s.add_argument("--misses", help="for serve: append unanswered calls to this JSONL")
+    s.set_defaults(fn=cmd_replay)
+
+    s = sub.add_parser("shadow", help="score recorded human answers with the agent's scorers")
+    s.add_argument("dataset")
+    s.add_argument("--project")
+    s.add_argument("--field", default="human_output", help="metadata field holding the human answer")
+    s.add_argument("--scorers", nargs="*")
+    s.add_argument("--name", default="human-baseline")
+    s.add_argument("--agent", help="agent experiment on the same dataset, to compare against")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_shadow)
+
+    s = sub.add_parser("watch", help="check live metrics against [watch]; exit 1 = rollback trigger")
+    s.add_argument("--project")
+    s.add_argument("--window", help="override [watch] window, e.g. 30m")
+    s.add_argument("--strict", action="store_true", help="unmeasured checks fail too")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_watch)
     return p
 
 

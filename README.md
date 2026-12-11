@@ -23,7 +23,10 @@ python demo/run_demo.py      # the whole loop on a sample app, offline, ~6 secon
 | Agree what good enough means | `cerebrotrust.toml` expectations and `cerebro gate` for CI |
 | Find what to fix | Online scoring of production logs, failure pattern discovery with evidence |
 | Tell people | Markdown/HTML reports that state their own gaps |
-| Let an agent do the work | MCP server over the store, plus five skills with the procedures |
+| Let an agent do the work | MCP server over the store, plus ten skills (one per step of the FDE method) served as a Claude Code plugin, MCP prompts and a `/.well-known/agent-skills` index |
+| Run evals without touching live systems | `cerebro replay`: a mock MCP server answering from recorded production tool calls |
+| Compare with the current process | `cerebro shadow`: recorded human answers scored with the agent's scorers |
+| Know when to roll back | `cerebro watch`: live metrics against `[watch]` limits, exit 1 is the trigger |
 
 How it lines up with Braintrust, feature by feature, including what is
 missing and what is out of scope: [docs/braintrust-comparison.md](docs/braintrust-comparison.md).
@@ -94,9 +97,18 @@ claude mcp add cerebrotrust -- python -m cerebrotrust mcp
 ```
 
 Then ask: "find the top failure pattern in acme's logs and propose a fix".
-The skills in [skills/](skills/) tell the agent how to instrument, set
-expectations, compare models, investigate, and report. The repo is also a
-Claude Code plugin (`.claude-plugin/plugin.json`).
+The skills in [skills/](skills/) tell the agent how to do each step, from
+intake to rollout ([docs/skills.md](docs/skills.md) maps them to the FDE
+method). The repo is also a Claude Code plugin and marketplace:
+
+```
+/plugin marketplace add LucianoAdonis/cerebrotrust
+/plugin install cerebrotrust@cerebrotrust
+```
+
+Agents without Claude Code get the same skills from the MCP server
+(`get_skill`, or MCP prompts) or over HTTP from `cerebro serve` at
+`/.well-known/agent-skills/index.json`.
 
 ## Models
 
@@ -129,9 +141,9 @@ report to `demo/reports/`. Point it at real models with one env var.
 ```
 cerebrotrust/      the package: store, tracing, providers, wrappers, autopatch, proxy,
                    scorers, datasets, evals, expectations, online, patterns, report,
-                   server + ui.html, mcp, cli
+                   server + ui.html, mcp, cli, skills, replay, shadow, watch
 sdk-js/            Node tracing SDK (posts to `cerebro serve`)
-skills/            five agent skills (Claude Code plugin layout)
+skills/            ten agent skills (Claude Code plugin layout; see docs/skills.md)
 playbooks/         FDE engagement playbook and templates
 demo/              Larkspur assistant, model simulator, eval, end-to-end script
 docs/              Braintrust comparison, architecture
