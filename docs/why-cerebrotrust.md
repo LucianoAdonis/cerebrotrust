@@ -1,0 +1,82 @@
+# Why Cerebrotrust, and when to use something else
+
+Cerebrotrust is for one job: **you have been handed an AI app you did not
+build, and you need to say how good it is, whether another model would be
+better, and what to fix first, inside the customer's environment, in days.**
+That is the forward deployed engineer's (FDE's) first weeks at a customer, and
+the consultant's audit. Arize Phoenix and Braintrust are built for a different
+job: a team watching and improving its own app over months. If that is your
+job, use one of them.
+
+Competitor facts below were read on 2026-12-11 from the sources listed at the
+end. They change; check them before you quote them to a customer.
+
+## Named use cases
+
+| Use case | What you run | What you hand over |
+|---|---|---|
+| **First week at a customer.** An assistant is in production, everyone trusts it, nobody has measured it. You may not change its code yet. | `cerebro proxy` and change one base-URL setting; `cerebro score-logs`; `cerebro patterns` | The recurring failures in real traffic with the evidence traces, e.g. "7 of 153 order answers repeat the customer's email address" |
+| **Model migration decision.** "Should we move from model A to B, or to a local model?" | One `Eval` per model on the same dataset version; `cerebro compare`; `cerebro report` | A report with row-by-row improvements and regressions, 95% intervals, latency and cost per request, and a section listing what it does not show |
+| **Locked-down environment.** No new services, no outbound data, sometimes no internet. | `pip install` a 110 KB wheel with no dependencies; one SQLite file | Everything stays on the machine you ran it on |
+| **Agreed quality bar in CI.** The customer and you write down what "good enough" means. | `cerebrotrust.toml` `[expectations]`; `cerebro gate --strict` in CI | A gate that fails the build, where an unmeasured check counts as not passed |
+| **Agent-assisted investigation.** You want Claude (or another agent) to do the digging. | `claude mcp add cerebrotrust -- python -m cerebrotrust mcp` plus the five skills in `skills/` | The agent reads traces, runs read-only SQL, compares runs and drafts the report, with the customer's approved model |
+
+## Side by side
+
+| | Cerebrotrust | Arize Phoenix | Braintrust |
+|---|---|---|---|
+| What it is | A Python package and CLI you run on a laptop, VM or CI runner | An observability and eval server you run (pip, Docker, Helm) | A hosted platform (SaaS); in your own cloud (BYOC) on Enterprise |
+| License | Apache-2.0 | Elastic License 2.0; free to self-host, no feature gates | Proprietary |
+| Install footprint | No runtime dependencies; wheel about 110 KB | `arize-phoenix` 22.3.0 declares 53 base requirements (FastAPI, gRPC, OpenTelemetry, pandas, pyarrow, among others) | Nothing to install for the platform; SDKs per language |
+| Price | Free | Free to self-host; Arize AX is the paid product | Starter $0 (1 GB processed data and 10k scores a month, 14-day retention); Pro $249 a month; Enterprise custom |
+| Getting traces from an app you cannot edit | Recording proxy: change the model base URL, any language. Or patch HTTP from outside the code | OpenTelemetry and OpenInference auto-instrumentation, which runs in the app's process | SDK wrappers and integrations in the app's code |
+| Integrations | Anthropic and OpenAI-compatible SDKs, `urllib`/`httpx`, a Node SDK, any language through the proxy | Many frameworks through OpenInference; Python, TypeScript, Java and Go packages | SDKs in several languages and framework integrations |
+| Evals and comparison | Experiments, paired comparison with bootstrap 95% intervals, expectations and a CI gate | Datasets, experiments, evaluators | Experiments, comparison, scorers, CI integration |
+| Customer-ready report | Markdown/HTML report that states its own gaps | Not a built-in deliverable (UI views) | Not a built-in deliverable (UI views) |
+| Playground, prompt management | No | Yes | Yes |
+| Multi-user server, auth, retention | No: one user, one file, no authentication | Yes (self-hosted server with auth) | Yes |
+| Scale | One SQLite file; hundreds of thousands of spans on one machine | Server with a database backend | Hosted |
+
+## When to pick something else
+
+- **Your team owns the app and wants observability for the long run:** pick
+  Phoenix. It is free to self-host, speaks OpenTelemetry, and has the
+  integrations, playground and multi-user server Cerebrotrust lacks.
+- **You want a hosted platform your whole team logs into, with
+  playgrounds and collaboration, and you can send data to a vendor:**
+  pick Braintrust.
+- **You need both:** start with Cerebrotrust during the engagement, then
+  hand over to the customer's long-term platform. Datasets export as JSONL
+  (`cerebro datasets export`), and the store is plain SQLite.
+
+## What it catches, measured
+
+We test Cerebrotrust against generated fake companies with planted faults
+and an answer key ([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness). Across
+seven companies (2026-12-10, before the 0.2 fixes) it scored between 0.27 and
+0.79 of the planted findings.
+
+- **Reliably found:** personal data in answers, extraction drift (field
+  accuracy by document), which of two models is better on agreed checks,
+  vendor errors in proxied traffic.
+- **Missed in those runs, since addressed:** tool calls stored with empty
+  output (now recorded), streamed calls without token counts (now
+  recorded), local models shown as free (now unknown until priced).
+- **Still missed unless you write a scorer for it:** the bot over-promising
+  ("we'll waive the fees"), instructions planted in retrieved data or tool
+  results, answers in the wrong language, cost spikes against earlier
+  traffic. Pattern discovery only groups what scorers already flagged.
+- **Not visible at all:** a tool or internal API call that fails, unless you
+  wrap that function with `@traced`. Cerebrotrust sees model calls, not the
+  rest of the app.
+
+These numbers describe simulated apps; they say what an analyst can find
+with the tool, not how good any model is.
+
+## Sources
+
+- Arize Phoenix README: https://github.com/Arize-ai/phoenix
+- Phoenix license and self-hosting: https://arize.com/docs/phoenix/self-hosting/license
+- `arize-phoenix` on PyPI (version and requirements, read through the JSON API): https://pypi.org/project/arize-phoenix/
+- Braintrust plans and limits: https://www.braintrust.dev/docs/plans-and-limits
+- Cerebrotrust feature-by-feature against Braintrust's docs: [braintrust-comparison.md](braintrust-comparison.md)
