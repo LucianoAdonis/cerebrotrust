@@ -48,6 +48,10 @@ named can veto a release on its own).
 ## 3. Measure the baseline before agreeing on thresholds
 
 Run the eval on the current production setup first (`cerebrotrust-compare-models`).
+If people do the job today, score their answers on the same rows too:
+`cerebro import-outputs team.jsonl --dataset NAME --name team --source "support team" --scorers ...`
+(JSONL lines `{"id" or "input", "output", "latency_s", "cost_usd"}`; cases with
+no answer are left out and counted, unrecorded time or cost stays unknown).
 Set thresholds relative to that baseline: a target the current system already
 fails needs a plan; a target far below it protects nothing. Show the owner the
 baseline numbers and the five worst rows, then agree.

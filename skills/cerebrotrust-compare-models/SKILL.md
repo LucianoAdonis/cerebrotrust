@@ -71,6 +71,9 @@ cerebro eval evals/eval_app.py -- --models current-model candidate-model --trial
   and `pass_hat_k` (passed in every trial). For anything customer-facing,
   report pass^k: it is what a user who asks twice sees.
 - The first model is the baseline; others are compared against it.
+- If the work is done by people today, their recorded answers are a baseline
+  too (`cerebro import-outputs`, see the expectations skill). Compare against
+  it by name: a recorded run is never picked as an automatic baseline.
 
 ## 5. Read the comparison
 

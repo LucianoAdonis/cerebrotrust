@@ -19,7 +19,7 @@ from . import online
 from . import patterns as P
 from . import report as R
 from .datasets import Dataset
-from .evals import compare
+from .evals import compare, format_summary
 from .store import get_store
 
 TEMPLATE = """# Cerebrotrust project settings. Reviewed like code; checked by `cerebro gate`.
@@ -300,6 +300,32 @@ def cmd_review(args, cfg) -> int:
     return 0
 
 
+def cmd_import_outputs(args, cfg) -> int:
+    from .baseline import import_outputs
+    specs = args.scorers or []
+    if not specs:
+        print("no scorers given (use --scorers, e.g. must_include no_pii max_words:120)",
+              file=sys.stderr)
+        return 2
+    project = _project(args, cfg)
+    ds = Dataset(project, args.dataset, get_store())
+    if ds.version is None:
+        print(f"dataset {args.dataset!r} is empty or does not exist in project {project!r}",
+              file=sys.stderr)
+        return 2
+    r = import_outputs(project, ds.view(split=args.split, version=args.version), args.file,
+                       scores=[online.parse_scorer_spec(x) for x in specs],
+                       experiment_name=args.name, source=args.source, quiet=True)
+    if args.json:
+        _print({"experiment": r.experiment, "summary": r.summary}, True)
+    else:
+        print(format_summary(r))
+        for note in r.experiment["metadata"].get("notes", []):
+            print(f"  note: {note}")
+        print(f"\nCompare a model run with it: cerebro compare {r.name} <experiment>")
+    return 0
+
+
 def cmd_proxy(args, cfg) -> int:
     from .proxy import run_forever
     ups = dict(u.split("=", 1) for u in (args.upstream or []))
@@ -410,6 +436,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--reviewer", default=os.environ.get("USER") or os.environ.get("USERNAME"))
     s.add_argument("--only-failing", action="store_true")
     s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("import-outputs",
+                       help="score recorded answers (a human baseline) as an experiment")
+    s.add_argument("file", help="JSONL, one answer per line: {id | input, output, latency_s?, cost_usd?}")
+    s.add_argument("--dataset", required=True, help="the dataset the answers belong to")
+    s.add_argument("--name", default="human-baseline", help="experiment name")
+    s.add_argument("--source", default="human", help="who produced the answers, for the report")
+    s.add_argument("--scorers", nargs="*", help="scorer specs, as for score-logs")
+    s.add_argument("--version", help="dataset version or snapshot name (default: latest)")
+    s.add_argument("--split", choices=["dev", "holdout"])
+    s.add_argument("--project")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_import_outputs)
 
     s = sub.add_parser("proxy", help="recording proxy for model APIs")
     s.add_argument("--project")

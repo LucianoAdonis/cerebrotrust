@@ -204,6 +204,21 @@ async def _await(awaitable: Any) -> Any:
     return await awaitable
 
 
+@dataclass
+class Recorded:
+    """An answer produced outside this run (a person, the current system), with what it cost.
+
+    A task returns ``Recorded(...)`` instead of a plain output when it looks
+    the answer up rather than producing it. The row then reports the recorded
+    handle time and cost per case instead of the (near-zero) time of the
+    lookup, so a human baseline is measured in the same units as a model.
+    ``None`` means not recorded: unknown, not zero.
+    """
+    output: Any
+    latency_s: float | None = None
+    cost_usd: float | None = None
+
+
 class TaskOutputError(TypeError):
     """The task returned something that is not an answer (e.g. a generator)."""
 
@@ -241,10 +256,12 @@ def _run_row(experiment: dict, record: dict, trial: int, task: Callable,
             root.log(expected=record.get("expected"), tags=record.get("tags"))
             meter = _TraceMeter(root.trace_id)
             tracing.add_listener(meter)
-            output, error = None, None
+            output, error, recorded = None, None, None
             try:
                 with tracing.start_span("task", "task", input=record.get("input")) as task_span:
                     output = _call_task(task, record.get("input"), metadata, runner)
+                    if isinstance(output, Recorded):
+                        recorded, output = output, output.output
                     task_span.log(output=output)
             except Exception as e:  # the row failed; record it and keep going
                 error = f"{type(e).__name__}: {e}"
@@ -265,6 +282,9 @@ def _run_row(experiment: dict, record: dict, trial: int, task: Callable,
                 "cost_usd": (round(totals["cost_usd"], 8)
                              if measured and totals["cost_known"] and tokens_ok else None),
             }
+            if recorded is not None:
+                task_metrics.update({"latency_s": recorded.latency_s, "cost_usd": recorded.cost_usd,
+                                     "recorded": True})
             root.log(output=output, metrics=task_metrics)
             score_records: list[Score] = []
             if error is None:
@@ -361,7 +381,8 @@ def usage_totals(metrics: list[dict]) -> dict:
     one) add nothing. If no row made a traced call, or any call lacks token
     usage or a price, the total is ``None``: unknown, not $0.
     """
-    called = [m for m in metrics if (m.get("llm_calls") or 0) > 0]
+    # recorded rows (a human baseline) are measured by what was recorded, not by model calls
+    called = [m for m in metrics if (m.get("llm_calls") or 0) > 0 or m.get("recorded")]
     tokens = [m.get("tokens") for m in called]
     costs = [m.get("cost_usd") for m in called]
     tok_ok = bool(called) and all(t is not None for t in tokens)
@@ -473,7 +494,7 @@ def bootstrap_ci(deltas: list[float], iterations: int = 2000, seed: int = 7) -> 
 def _row_usage(m: dict) -> dict:
     """Row metrics as stored. Older runs stored a known-looking 0 tokens and
     $0 for rows with no traced model call; read those as unknown."""
-    if "llm_calls" in m and not m.get("llm_calls"):
+    if "llm_calls" in m and not m.get("llm_calls") and not m.get("recorded"):
         return {**m, "tokens": None, "cost_usd": None}
     return m
 

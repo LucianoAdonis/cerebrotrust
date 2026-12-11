@@ -53,6 +53,11 @@ cerebro eval evals/eval_app.py -- --models current-model
 cerebro gate current-model
 ```
 
+If people do this job today, collect their answers to the same rows (with
+handle time and cost per case) and score them as a baseline too:
+`cerebro import-outputs team.jsonl --dataset golden --name support-team --scorers ...`.
+The target is the current process, not zero.
+
 Deliverable: the baseline experiment, a gate result, and the worst rows,
 shown to the owner. This is usually where expectations get their real numbers.
 

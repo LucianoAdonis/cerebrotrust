@@ -317,6 +317,61 @@ class TrialsCriticalSplitTests(Base):
         self.assertIn("dev split only", report.to_markdown(report.build(self.store, r.id)))
 
 
+class BaselineTests(Base):
+    def test_import_outputs_scores_recorded_answers(self):
+        from cerebrotrust.baseline import import_outputs
+        ds = ct.Dataset("test", "golden", self.store)
+        ids = [ds.insert({"q": i}, expected=str(i), tags=["critical"] if i == 0 else None)
+               for i in range(4)]
+        recorded = [
+            {"id": ids[0], "output": "wrong", "latency_s": 300, "cost_usd": 3.5},   # by id
+            {"input": {"q": 1}, "output": "1", "latency_s": 120, "cost_usd": 1.4},  # by input
+            {"id": ids[2], "output": "2"},                                        # nothing recorded
+        ]
+        h = import_outputs("test", ds, recorded, scores=[S.exact_match()],
+                           experiment_name="team", quiet=True)
+        self.assertEqual(h.summary["cases"], 3)  # row 3 has no answer: left out, not failed
+        self.assertEqual(h.summary["errors"], 0)
+        self.assertAlmostEqual(h.summary["scores"]["exact_match"]["mean"], 2 / 3)
+        self.assertIsNone(h.summary["metrics"]["cost_total_usd"])  # one case has no recorded cost
+        self.assertEqual(h.summary["metrics"]["latency_p95_s"] is not None, True)
+        exp = self.store.get_experiment(h.id)
+        self.assertTrue(exp["metadata"]["recorded"])
+        self.assertEqual(exp["dataset_version"], ds.version)
+        self.assertTrue(any("1 of 4 cases have no recorded answer" in n for n in exp["metadata"]["notes"]))
+        spans = {sp["row_key"]: sp for sp in self.store.root_spans(source="experiment",
+                                                                    experiment_id=h.id)}
+        self.assertEqual(spans[ids[0]]["metrics"]["latency_s"], 300)   # recorded, not the lookup time
+        self.assertIsNone(spans[ids[2]]["metrics"]["latency_s"])      # unknown, not ~0
+        model = ct.Eval("test", ds, lambda x: str(x["q"]), scores=[S.exact_match()],
+                        experiment_name="model", quiet=True)
+        self.assertIsNone(model.comparison)  # the recorded run is not picked as an automatic baseline
+        c = ct.compare(self.store, h.id, model.id)
+        self.assertEqual(c["aligned_rows"], 3)
+        self.assertEqual(len(c["critical"]["fixed"]), 1)
+        r = report.build(self.store, model.id, h.id)
+        md = report.to_markdown(r)
+        self.assertIn("Baseline team: Answers were recorded from human", md)
+        hm = report.to_markdown(report.build(self.store, h.id))
+        self.assertIn("recorded answers from human", hm)
+
+    def test_import_outputs_cli(self):
+        ds = ct.Dataset("test", "golden", self.store)
+        ds.insert({"q": "a"}, expected="A")
+        ds.insert({"q": "b"}, expected="B")
+        f = Path(self.tmp) / "team.jsonl"
+        f.write_text('{"input": {"q": "a"}, "output": "A", "latency_s": 60}\n', encoding="utf-8")
+        env = {**os.environ, "PYTHONPATH": str(ROOT)}
+        out = subprocess.run([sys.executable, "-m", "cerebrotrust", "--db", str(self.store.path),
+                              "import-outputs", str(f), "--dataset", "golden", "--project", "test",
+                              "--name", "team", "--scorers", "exact_match", "--json"],
+                             capture_output=True, text=True, env=env, cwd=self.tmp)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        res = json.loads(out.stdout)
+        self.assertEqual(res["summary"]["cases"], 1)
+        self.assertEqual(res["summary"]["scores"]["exact_match"]["mean"], 1.0)
+
+
 class PatternTests(Base):
     def test_discover_groups_and_facets(self):
         for i in range(30):

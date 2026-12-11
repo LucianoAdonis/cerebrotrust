@@ -36,6 +36,12 @@ critical and their failures); latency percentiles, cost, and the comparison
 with the baseline (per score `ci95` and `significant`, plus critical cases
 newly failing and fixed).
 
+**Recorded experiment** (`baseline.py`): a task may return
+`Recorded(output, latency_s, cost_usd)` instead of producing an answer. The
+row then carries the recorded handle time and cost (`metrics.recorded = true`;
+`None` stays unknown, never the lookup time), which is how a human baseline
+lands in the same tables, comparisons and reports as a model run.
+
 **Dataset**: append-only `dataset_events` (`upsert` or `delete`, with a
 global increasing `xact`). The version is the latest `xact`; any version is
 rebuilt by replaying events. `dataset_snapshots` names versions. Splits are

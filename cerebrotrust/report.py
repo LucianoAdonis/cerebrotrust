@@ -131,6 +131,8 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
         gaps.append(f"{comp['only_in_base']} rows exist only in the baseline and "
                     f"{comp['only_in_comparison']} only in this run; they are left out of diffs.")
     gaps += [str(n) for n in (exp.get("metadata") or {}).get("notes", [])]
+    if base and (base.get("metadata") or {}).get("recorded"):
+        gaps += [f"Baseline {base['name']}: {n}" for n in (base.get("metadata") or {}).get("notes", [])]
     gaps.append("Scores measure what the scorers check and nothing else. Quality aspects "
                 "without a scorer (tone, brand fit, edge cases not in the dataset) are not covered.")
 
@@ -139,6 +141,13 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
             "critical": critical, "base_summary": (base or {}).get("summary") or {},
             "findings": findings, "judges": judges, "models": models, "notable_rows": notable,
             "gaps": gaps, "generated": dt.datetime.now().isoformat(timespec="seconds")}
+
+
+def _under_test(r: dict) -> str:
+    md = r["experiment"].get("metadata") or {}
+    if md.get("recorded"):
+        return f"recorded answers from {md.get('source', 'an outside source')} (no model run)"
+    return "models " + ", ".join(r["models"]) if r["models"] else "no model call recorded"
 
 
 def verdict(r: dict) -> str:
@@ -234,7 +243,7 @@ def to_markdown(r: dict) -> str:
             f"- Rows: {s.get('rows')}; trials per row: {(exp.get('metadata') or {}).get('trials', 1)}",
             f"- Dataset version: {exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned'}"
             + (f" (split: {(exp.get('metadata') or {})['split']})" if (exp.get('metadata') or {}).get('split') else ""),
-            f"- Models under test: {', '.join(r['models']) or 'not recorded'}",
+            f"- Answers under test: {_under_test(r)}",
             f"- Judges: {', '.join(r['judges']) or 'none (code scorers only)'}",
             f"- Git: {(exp.get('git') or {}).get('commit', 'n/a')[:12]}"
             + (" (uncommitted changes)" if (exp.get("git") or {}).get("dirty") else ""),
@@ -390,7 +399,7 @@ def to_html(r: dict) -> str:
              f"<li>Rows: {s.get('rows')}; trials per row: {(exp.get('metadata') or {}).get('trials', 1)}</li>"
              f"<li>Dataset version: {_e(exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned')}"
              f"{_e(' (split: ' + str((exp.get('metadata') or {})['split']) + ')') if (exp.get('metadata') or {}).get('split') else ''}</li>"
-             f"<li>Models under test: {_e(', '.join(r['models']) or 'not recorded')}</li>"
+             f"<li>Answers under test: {_e(_under_test(r))}</li>"
              f"<li>Judges: {_e(', '.join(r['judges']) or 'none (code scorers only)')}</li>"
              f"<li>Git: {_e(git.get('commit', 'n/a')[:12])}{' (uncommitted changes)' if git.get('dirty') else ''}</li></ul>")
     h.append("<h2>What this report does not show</h2><ul>")
