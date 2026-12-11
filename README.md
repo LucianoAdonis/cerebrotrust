@@ -19,7 +19,13 @@ Apache-2.0.
 
 ## Try it in two minutes
 
-Python 3.11 or newer.
+Python 3.11 or newer. On a Mac, `python3 --version` usually says 3.9 (the
+system Python). Get a newer one and a virtual environment first:
+
+```
+brew install python@3.12        # or the installer from python.org
+python3.12 -m venv .venv && source .venv/bin/activate
+```
 
 ```
 pip install cerebrotrust

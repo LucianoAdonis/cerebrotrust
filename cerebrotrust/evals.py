@@ -612,8 +612,11 @@ def compare(store: Store, base_ref: str, comp_ref: str) -> dict:
     if grade == "tie" and mb["errors"] != ma["errors"]:
         grade = "regression" if mb["errors"] > ma["errors"] else "improvement"
     return {
-        "base": {"id": base["id"], "name": base["name"]},
-        "comparison": {"id": comp["id"], "name": comp["name"]},
+        # recorded runs (people's answers) carry handle time, not model latency
+        "base": {"id": base["id"], "name": base["name"],
+                 "recorded": bool((base.get("metadata") or {}).get("recorded"))},
+        "comparison": {"id": comp["id"], "name": comp["name"],
+                       "recorded": bool((comp.get("metadata") or {}).get("recorded"))},
         "aligned_rows": len(keys), "only_in_base": len(a.keys() - b.keys()),
         "only_in_comparison": len(b.keys() - a.keys()),
         "scores": scores, "metrics": {"base": ma, "comparison": mb}, "grade": grade,

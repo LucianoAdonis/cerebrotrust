@@ -115,11 +115,11 @@ async function experiments() {
   if (!exps.length) { $('#list').innerHTML = '<div class="empty">No experiments yet. Run <code>cerebro eval</code>.</div>'; return; }
   $('#list').innerHTML = `<div style="padding:8px 10px" class="muted">Click a row to open it. Tick two to compare (first ticked is the baseline).</div>
     <table><tr><th></th><th>Experiment</th><th>Rows</th><th>Scores</th><th>p95</th><th>vs base</th></tr>` +
-    exps.map(e => { const s = e.summary || {}; const c = s.comparison;
-      return `<tr class="click" data-e="${esc(e.id)}"><td><input type="checkbox" data-c="${esc(e.id)}"></td><td>${esc(e.name)}<div class="muted">${new Date(e.created * 1000).toLocaleString()}</div></td>
+    exps.map(e => { const s = e.summary || {}; const c = s.comparison; const rec = (e.metadata || {}).recorded;
+      return `<tr class="click" data-e="${esc(e.id)}"><td><input type="checkbox" data-c="${esc(e.id)}" aria-label="Compare ${esc(e.name)}"></td><td>${esc(e.name)}${rec ? ' <span class="pill" title="Recorded answers from people, not a model run">recorded</span>' : ''}<div class="muted">${new Date(e.created * 1000).toLocaleString()}</div></td>
       <td>${esc(s.rows ?? '')}${s.errors ? ` <span class="pill bad">${esc(s.errors)} err</span>` : ''}</td>
       <td>${Object.entries(s.scores || {}).map(([k, v]) => `<span class="pill">${esc(k)} ${pct(v.mean)}</span>`).join('')}</td>
-      <td>${num((s.metrics || {}).latency_p95_s, 2)}s</td><td>${c ? `<span class="pill ${c.grade === 'improvement' ? 'good' : c.grade === 'regression' ? 'bad' : 'warn'}">${esc(c.grade)}</span>` : ''}</td></tr>`; }).join('') + '</table>';
+      <td>${num((s.metrics || {}).latency_p95_s, 2)}s${rec && (s.metrics || {}).latency_p95_s != null ? ' <span class="muted" title="A person\'s whole time on a case, not a model response">handle time</span>' : ''}</td><td>${c ? `<span class="pill ${c.grade === 'improvement' ? 'good' : c.grade === 'regression' ? 'bad' : 'warn'}">${esc(c.grade)}</span>` : ''}</td></tr>`; }).join('') + '</table>';
   $('#list').onclick = async e => {
     if (e.target.dataset.c) { const id = e.target.dataset.c; pick = e.target.checked ? [...pick, id] : pick.filter(x => x !== id);
       if (pick.length === 2) compareView(pick[0], pick[1]); return; }
@@ -142,14 +142,22 @@ async function compareView(a, b) {
   const rows = c.rows.slice().sort((x, y) => rank(x) - rank(y));
   const metric = (k, v) => v == null ? 'unknown' : k === 'cost_mean_usd' ? '$' + (+v).toPrecision(3)
     : k === 'errors' ? String(v) : k === 'tokens_mean' ? (+v).toFixed(1) : (+v).toFixed(4);
+  const lat = (k, w) => { const v = c.metrics[w][k]; const t = k.startsWith('latency') && v != null ? String(+(+v).toPrecision(4)) : metric(k, v);
+    return k.startsWith('latency') && v != null ? t + (c[w].recorded ? 's <span class="muted">handle time</span>' : 's') : t; };
+  const critical = cr => !cr || !cr.cases ? '' : `<h3>Critical cases</h3>
+    <p><b>${esc(cr.cases)}</b> aligned · <span class="${cr.new_failures.length ? 'bad' : 'good'}"><b>${esc(cr.new_failures.length)}</b> newly failing</span> · <span class="${cr.fixed.length ? 'good' : ''}"><b>${esc(cr.fixed.length)}</b> fixed</span></p>
+    ${cr.new_failures.map(r => `<div><span class="pill bad">new failure</span> ${esc(short(r.input, 120))} <span class="muted">${esc((r.comparison_failed || []).join(', ') || 'error')}</span></div>`).join('')}
+    ${cr.fixed.map(r => `<div><span class="pill good">fixed</span> ${esc(short(r.input, 120))}</div>`).join('')}`;
   $('#detail').innerHTML = `<h2>${esc(c.base.name)} → ${esc(c.comparison.name)} <span class="pill">${esc(c.grade)}</span></h2>
     <div class="muted">${esc(c.aligned_rows)} aligned rows · <a href="/api/report/${enc(b)}?base=${enc(a)}" target="_blank" rel="noopener">open report</a></div>
     <table><tr><th>Score</th><th>Base</th><th>Comparison</th><th>Diff</th><th>95% CI</th><th>Better</th><th>Worse</th></tr>
     ${Object.entries(c.scores).map(([k, s]) => `<tr><td>${esc(k)}</td><td>${pct(s.base)}</td><td>${pct(s.comparison)}</td>
       <td class="${(s.diff || 0) > 0 ? 'good' : (s.diff || 0) < 0 ? 'bad' : ''}">${s.diff == null ? 'n/a' : (s.diff * 100).toFixed(1) + ' pts'}</td>
       <td class="muted">${s.ci95 ? (s.ci95[0] * 100).toFixed(1) + ' to ' + (s.ci95[1] * 100).toFixed(1) : 'n/a'}</td><td class="good">${esc(s.improvements)}</td><td class="bad">${esc(s.regressions)}</td></tr>`).join('')}</table>
+    ${critical(c.critical)}
     <h3>Metrics</h3><table><tr><th></th><th>Base</th><th>Comparison</th></tr>
-    ${['latency_mean_s', 'latency_p95_s', 'tokens_mean', 'cost_mean_usd', 'errors'].map(k => `<tr><td>${k}</td><td>${metric(k, c.metrics.base[k])}</td><td>${metric(k, c.metrics.comparison[k])}</td></tr>`).join('')}</table>
+    ${['latency_mean_s', 'latency_p95_s', 'tokens_mean', 'cost_mean_usd', 'errors'].map(k => `<tr><td>${k}</td><td>${lat(k, 'base')}</td><td>${lat(k, 'comparison')}</td></tr>`).join('')}</table>
+    ${['base', 'comparison'].filter(w => c[w].recorded).map(w => `<p class="muted">${esc(c[w].name)} is recorded answers: its latency is a person's handle time per case, not a model response time.</p>`).join('')}
     <h3>Rows: regressions first, then the biggest changes</h3>${rows.map(r => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0">
       <div><b>${esc(short(r.input, 160))}</b></div><div>${Object.entries(r.deltas).filter(([, v]) => Math.abs(v) > 1e-9).map(([k, v]) => `<span class="pill ${v > 0 ? 'good' : 'bad'}">${esc(k)} ${v > 0 ? '+' : ''}${Math.round(v * 100)}</span>`).join('') || '<span class="muted">no change</span>'}</div>
       <div class="muted">base</div><pre>${esc(show(r.base_output))}</pre><div class="muted">comparison</div><pre>${esc(show(r.comparison_output))}</pre></div>`).join('')}`;
