@@ -11,9 +11,16 @@ and the ARD outline) and `baseline.jsonl` (how the work is done today, in number
 
 ## 1. Score the candidate (step 1)
 
-Ask each question of the people who own the work, not of the requester alone.
-Record yes, no or unknown, and one line of evidence for each answer. An
-unknown is not a yes.
+Start a form per candidate and fill it in with the people who own the work,
+not with the requester alone:
+
+```
+cerebro intake new "Invoice matching"     # writes invoice-matching.intake.toml
+```
+
+Record yes, no or unknown, and one line of evidence for each answer (readiness
+questions also take `dated` with a date). An unknown is not a yes, and an
+answer nobody can point to is closer to unknown than to yes.
 
 **Technical fit: is the work agent-shaped?**
 
@@ -41,6 +48,14 @@ unknown is not a yes.
 
 ## 2. Route it
 
+```
+cerebro intake score                      # every *.intake.toml here; writes <name>.intake.md
+```
+
+The command applies the rules below the same way to every candidate. When
+unknowns could change the route it says **undecided** and names the questions
+that decide it: get those answered before anyone argues about the route.
+
 The method defines build and delay. The redirect and backlog conditions below
 are our reading, so say that when you present them.
 
@@ -49,8 +64,11 @@ are our reading, so say that when you present them.
 - **Redirect** (our reading): not agent-shaped. An existing Claude product, a non-AI tool or plain code does it better.
 - **Backlog** (our reading): agent-shaped, but the business case does not clear the bar yet. Note what change in volume or value reopens it.
 
-Write the route, the date and the name of the person who decided at the top of
-`intake.md`. This is the first of the method's three written gates.
+Treating a single "no" as decisive is also our reading; if the owner wants to
+weigh answers differently, write the reason in the form's evidence and decide
+by hand. Fill `decided_by` in the form: `intake.md` carries the route, the date
+and that name, and the generated ARD outline when the route is build. This is
+the first of the method's three written gates.
 
 ## 3. Start the ARD (from day one)
 
@@ -72,18 +90,30 @@ two can never be compared.
 - Quality on the rubric the acceptance criteria will use.
 - Cost per case where it is known. Leave it empty when it is not; do not estimate silently.
 
-Save sampled cases as `baseline.jsonl`, one per line:
+Save sampled cases as two files. The cases, as the agent will see them, go in
+a dataset (`baseline-cases.jsonl`, one per line); tag the ones whose mistakes
+are critical:
 
 ```json
-{"input": {...the case as the agent would see it...},
- "metadata": {"human_output": "...", "human_seconds": 540, "critical_error": false, "source": "ticket 1234"}}
+{"id": "ticket-1234", "input": {...the case...}, "expected": {...what must be true...},
+ "tags": ["critical"], "metadata": {"source": "ticket 1234"}}
 ```
 
-Load it into a dataset so it is versioned with everything else:
+What the current process did with each case goes in `baseline-answers.jsonl`:
+
+```json
+{"id": "ticket-1234", "output": "...what the person answered...", "latency_s": 540, "cost_usd": 6.30}
+```
+
+Leave `latency_s` or `cost_usd` out when it was not recorded; it is then
+reported as unknown, not as zero. Load both, so the human baseline is an
+experiment scored exactly like the agent will be:
 
 ```
-cerebro datasets add-jsonl baseline --file baseline.jsonl
+cerebro datasets add-jsonl baseline --file baseline-cases.jsonl
 cerebro datasets snapshot baseline --snapshot discovery
+cerebro import-outputs baseline-answers.jsonl --dataset baseline --version discovery \
+    --name current-process --source "AP team" --scorers must_include no_pii
 ```
 
 The same records serve the shadow comparison in step 10 (`cerebrotrust-shadow`)

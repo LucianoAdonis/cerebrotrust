@@ -1,0 +1,63 @@
+# Copy to .github/workflows/eval-gate.yml in the customer's repo.
+# Runs the eval on every pull request that can change the app's behaviour,
+# gates on the expectations in cerebrotrust.toml, and keeps one comment on the
+# pull request up to date with the result (critical cases first).
+#
+# Fill in: the paths filter, the eval file, the candidate experiment name, the
+# baseline name, and the secret for the models under test (if any).
+
+name: eval-gate
+
+on:
+  pull_request:
+    paths:
+      - "prompts/**"            # TODO: whatever changes model behaviour
+      - "app/**"
+      - "evals/**"
+      - "cerebrotrust.toml"
+
+jobs:
+  eval-gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write      # for the comment; nothing else
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install cerebrotrust    # or: pip install -e path/to/cerebrotrust
+      - name: Run the eval
+        run: cerebro eval evals/eval_app.py -- --models production-model candidate-model
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}   # TODO: models under test
+      - name: Gate
+        run: >-
+          cerebro gate candidate-model --strict --base production-model
+          --markdown reports/gate-comment.md
+      - name: Show the gate result on the run page
+        if: always() && hashFiles('reports/gate-comment.md') != ''
+        run: cat reports/gate-comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the gate result on the pull request (one comment, updated per push)
+        if: always() && hashFiles('reports/gate-comment.md') != ''
+        continue-on-error: true   # fork PRs get a read-only token; the summary above still has it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body=reports/gate-comment.md
+          marker=$(head -n 1 "$body")
+          id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+                 --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$body" > /dev/null
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: reports/

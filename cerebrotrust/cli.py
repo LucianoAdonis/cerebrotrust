@@ -224,6 +224,11 @@ def cmd_gate(args, cfg) -> int:
         return 2
     checks = X.evaluate(exp.get("summary") or {}, cfg["expectations"])
     ok = X.gate_passed(checks, strict=args.strict)
+    if args.markdown:
+        r = R.build(get_store(), exp["id"], args.base, cfg)
+        Path(args.markdown).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.markdown).write_text(R.to_gate_comment(r, checks, ok, args.strict),
+                                       encoding="utf-8")
     if args.json:
         _print({"passed": ok, "checks": checks}, True)
     else:
@@ -388,6 +393,44 @@ def cmd_import_outputs(args, cfg) -> int:
     return 0
 
 
+def cmd_intake(args, cfg) -> int:
+    from . import intake as I
+    if args.action == "new":
+        if not args.names:
+            print("give a name for the use case, e.g. cerebro intake new invoice-matching",
+                  file=sys.stderr)
+            return 2
+        for name in args.names:
+            try:
+                print(f"wrote {I.write_template(name, args.dir)}")
+            except FileExistsError as e:
+                print(str(e), file=sys.stderr)
+                return 2
+        return 0
+    if args.action == "questions":
+        for key, group, label, question in I.QUESTIONS:
+            print(f"{group:<11} {key:<22} {question}")
+        return 0
+    paths = args.names or sorted(str(p) for p in Path(args.dir).glob("*.intake.toml"))
+    if not paths:
+        print("no *.intake.toml files given or found; start one with `cerebro intake new NAME`",
+              file=sys.stderr)
+        return 2
+    try:
+        results = I.score_files(paths, write=not args.json)
+    except (ValueError, OSError) as e:
+        print(f"intake: {e}", file=sys.stderr)
+        return 2
+    if args.json:
+        _print([r for _, r, _ in results], True)
+        return 0
+    for _, r, md in results:
+        print(I.format_row(r))
+    for _, _, md in results:
+        print(f"wrote {md}")
+    return 0
+
+
 def cmd_proxy(args, cfg) -> int:
     from .proxy import run_forever
     ups = dict(u.split("=", 1) for u in (args.upstream or []))
@@ -515,6 +558,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--project")
     s.add_argument("--strict", action="store_true")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--markdown", metavar="PATH",
+                   help="also write the result as Markdown for a PR comment or job summary")
+    s.add_argument("--base", help="with --markdown: baseline to compare against "
+                                  "(default: the experiment's own)")
     s.set_defaults(fn=cmd_gate)
 
     s = sub.add_parser("patterns", help="find recurring failure patterns")
@@ -572,6 +619,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--project")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_import_outputs)
+
+    s = sub.add_parser("intake", help="score candidate use cases on the fifteen intake questions "
+                                      "and route them (build / delay / redirect / backlog)")
+    s.add_argument("action", choices=["new", "score", "questions"])
+    s.add_argument("names", nargs="*", help="new: use-case names; score: .intake.toml files "
+                                            "(default: every *.intake.toml in --dir)")
+    s.add_argument("--dir", default=".")
+    s.add_argument("--json", action="store_true", help="score: print results, write no files")
+    s.set_defaults(fn=cmd_intake)
 
     s = sub.add_parser("proxy", help="recording proxy for model APIs")
     s.add_argument("--project")

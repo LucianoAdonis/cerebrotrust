@@ -10,10 +10,10 @@ table, with sources, is the FDE track at https://glassbox.neorgon.com/#fde-metho
 | Step | Skill | Tool it drives |
 |---|---|---|
 | Where am I? | `cerebrotrust-engagement` | the map: which step, which skill, which gate |
-| 1 Prioritize, 2 Discover | `cerebrotrust-intake` | scored fit questions, route, ARD, `baseline.jsonl` dataset |
+| 1 Prioritize, 2 Discover | `cerebrotrust-intake` | `cerebro intake new` / `score` (the fifteen questions, the route, the ARD outline), then the baseline as a dataset + `cerebro import-outputs` |
 | 3 Architecture, 6 Prototype, 9 Production | `cerebrotrust-instrument` | proxy, autopatch, wrappers, `@traced` |
 | 4 Platform, 7 Evals | `cerebrotrust-replay` | `cerebro replay export` / `serve`: mock MCP from recorded tool calls |
-| 5 Acceptance criteria | `cerebrotrust-expectations` | `cerebrotrust.toml`, `cerebro gate` |
+| 5 Acceptance criteria | `cerebrotrust-expectations` | `cerebrotrust.toml`, `cerebro gate` (`--markdown` for the PR comment) |
 | 7 Evals, 8 Hillclimb, 13 Model upgrades | `cerebrotrust-compare-models` | datasets, `Eval`, `cerebro compare` |
 | 8 Hillclimb | `cerebrotrust-investigate` | `cerebro patterns`, traces, regression sets |
 | 10 Shadow mode | `cerebrotrust-shadow` | `cerebro import-outputs` (the current process as an experiment) + `cerebro compare` |

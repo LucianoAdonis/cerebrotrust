@@ -51,9 +51,13 @@ jobs:
           ! "$BIN/cerebro" gate larkspur-quick
 
   eval-gate:
-    # The pattern a customer repo copies: run the eval, then gate on the agreed
-    # expectations. Here it runs the offline demo, so it needs no secrets.
+    # The pattern a customer repo copies (playbooks/templates/eval-gate.yml):
+    # run the eval, gate on the agreed expectations, post the result on the PR.
+    # Here it runs the offline demo, so it needs no secrets.
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -63,10 +67,35 @@ jobs:
         run: python demo/run_demo.py
       - name: Gate the candidate model
         working-directory: demo
-        run: python -m cerebrotrust --db .cerebrotrust/cerebro.db gate larkspur-careful --strict
+        run: >-
+          python -m cerebrotrust --db .cerebrotrust/cerebro.db gate larkspur-careful --strict
+          --base larkspur-quick --markdown reports/gate-comment.md
         env:
           PYTHONPATH: ${{ github.workspace }}
+      - name: Show the gate result on the run page
+        if: always() && hashFiles('demo/reports/gate-comment.md') != ''
+        run: cat demo/reports/gate-comment.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Post the gate result on the pull request (one comment, updated per push)
+        # A pull request from a fork gets a read-only token: the result is still
+        # in the run summary above, so a refused comment does not fail the job.
+        if: always() && github.event_name == 'pull_request' && hashFiles('demo/reports/gate-comment.md') != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body=demo/reports/gate-comment.md
+          marker=$(head -n 1 "$body")
+          id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+                 --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$body" > /dev/null
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$body" > /dev/null
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: eval-report
           path: demo/reports/

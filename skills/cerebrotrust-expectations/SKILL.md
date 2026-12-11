@@ -63,6 +63,11 @@ baseline numbers and the five worst rows, then agree.
   on any failure (`--strict` also fails unmeasured checks: use it in CI).
 - In CI: `cerebro eval evals/... --gate --strict` on every change to prompts,
   model settings, retrieval, or the dataset. See `.github/workflows/ci.yml`.
+- `cerebro gate EXPERIMENT --strict --base BASELINE --markdown gate.md` also
+  writes the result for people: failed checks and critical cases first, then
+  scores against the baseline and what the run does not show.
+  `playbooks/templates/eval-gate.yml` posts it as one pull-request comment
+  that is updated on every push, so reviewers see the gate without opening CI.
 
 ## 5. Revisit
 

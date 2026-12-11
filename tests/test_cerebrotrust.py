@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -370,6 +371,91 @@ class BaselineTests(Base):
         res = json.loads(out.stdout)
         self.assertEqual(res["summary"]["cases"], 1)
         self.assertEqual(res["summary"]["scores"]["exact_match"]["mean"], 1.0)
+
+
+class IntakeTests(unittest.TestCase):
+    def form(self, **answers):
+        from cerebrotrust import intake as I
+        base = {k: {"answer": "yes", "evidence": "seen"} for k in I.KEYS}
+        for k, v in answers.items():
+            base[k] = v if isinstance(v, dict) else {"answer": v}
+        return {"name": "case", "answers": base}
+
+    def test_routes(self):
+        from cerebrotrust import intake as I
+        self.assertEqual(I.score(self.form())["route"], "build")
+        self.assertEqual(I.score(self.form(data_access="no"))["route"], "delay")
+        self.assertEqual(I.score(self.form(judgment="no", data_access="no"))["route"], "redirect")
+        self.assertEqual(I.score(self.form(volume="no", data_access="no"))["route"], "backlog")
+        dated = I.score(self.form(people={"answer": "dated", "date": "2027-01-15"}))
+        self.assertEqual(dated["route"], "build")
+        undated = I.score(self.form(people={"answer": "dated"}))  # no date: not a firm date
+        self.assertEqual(undated["route"], "undecided")
+        with self.assertRaises(ValueError):
+            I.score(self.form(judgment="dated"))
+        with self.assertRaises(ValueError):
+            I.score(self.form(judgment="maybe"))
+
+    def test_unknowns_only_matter_when_they_change_the_route(self):
+        from cerebrotrust import intake as I
+        # a technical "no" decides redirect whatever the unknown readiness answers are
+        r = I.score(self.form(judgment="no", systems="unknown", security="unknown"))
+        self.assertEqual(r["route"], "redirect")
+        r = I.score(self.form(volume="unknown", systems="unknown"))
+        self.assertEqual(r["route"], "undecided")
+        self.assertEqual(r["possible_routes"], ["build", "delay", "backlog"])
+        self.assertEqual(sorted(r["deciding_unknowns"]), ["systems", "volume"])
+        md = I.to_markdown(r)
+        self.assertIn("Route: undecided", md)
+        self.assertIn("What this intake does not show", md)
+
+    def test_template_roundtrip_and_markdown(self):
+        from cerebrotrust import intake as I
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            path = I.write_template("Invoice matching", tmp)
+            self.assertEqual(path.name, "invoice-matching.intake.toml")
+            r = I.score(I.load(path))  # every answer unknown
+            self.assertEqual(r["route"], "undecided")
+            self.assertEqual(len(r["unknowns"]), 15)
+            text = path.read_text(encoding="utf-8").replace('answer = "unknown"', 'answer = "yes"')
+            text = re.sub(r'(\[answers\.judgment\]\n#[^\n]*\n)answer = "yes"', r'\1answer = "no"', text)
+            path.write_text(text, encoding="utf-8")
+            (_, res, md), = I.score_files([path])
+            self.assertEqual(res["route"], "redirect")
+            body = md.read_text(encoding="utf-8")
+            self.assertIn("our reading", body)
+            self.assertNotIn("Agent Requirement Document", body)  # only for build / undecided
+            with self.assertRaises(FileExistsError):
+                I.write_template("Invoice matching", tmp)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+
+class GateCommentTests(Base):
+    def test_gate_markdown_for_pr_comment(self):
+        data = [{"input": f"q{i}", "expected": "a", "tags": ["critical"] if i == 0 else []}
+                for i in range(4)]
+        ct.Eval("test", data, lambda x: "a", scores=[S.exact_match()],
+                experiment_name="base", quiet=True)
+        ct.Eval("test", data, lambda x: "b" if x == "q0" else "a", scores=[S.exact_match()],
+                experiment_name="cand", quiet=True)
+        cfg = Path(self.tmp) / "cerebrotrust.toml"
+        cfg.write_text('[project]\nname = "test"\n[expectations]\nmin_rows = 1\n'
+                       '[expectations.critical]\nmax_errors = 0\n', encoding="utf-8")
+        out = Path(self.tmp) / "out" / "gate.md"
+        env = {**os.environ, "PYTHONPATH": str(ROOT)}
+        res = subprocess.run([sys.executable, "-m", "cerebrotrust", "--db", str(self.store.path),
+                              "--config", str(cfg), "gate", "cand", "--strict",
+                              "--markdown", str(out)], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        md = out.read_text(encoding="utf-8")
+        self.assertTrue(md.startswith("<!-- cerebrotrust-gate:cand -->"))
+        self.assertIn("`cand` FAIL", md)
+        self.assertIn("| critical_errors | FAIL |", md)
+        self.assertIn("1 newly failing", md)
+        self.assertIn("- `q0`: exact_match", md)
+        self.assertIn("What this run does not show", md)
 
 
 class PatternTests(Base):
