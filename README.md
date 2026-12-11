@@ -18,9 +18,10 @@ python demo/run_demo.py      # the whole loop on a sample app, offline, ~6 secon
 | Need | Tool |
 |---|---|
 | See what the app does | Tracing (`@traced`, spans, SDK wrappers, HTTP auto-patch), a **recording proxy** for any language, a JS SDK, a span collector, a web viewer |
-| Know how good it is | Scorers (code checks, LLM judges, human review), versioned datasets, experiments |
-| Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals, latency and cost |
-| Agree what good enough means | `cerebrotrust.toml` expectations and `cerebro gate` for CI |
+| Know how good it is | Scorers (code checks, LLM judges, human review), versioned datasets with a held-out split, experiments with pass@k and pass^k over trials |
+| Beat what people do today | `import_outputs` / `cerebro import-outputs`: the team's recorded answers become an experiment, scored by the same scorers, with handle time and cost per case |
+| Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals (flagged when within noise), critical cases newly failing, latency and cost |
+| Agree what good enough means | `cerebrotrust.toml` expectations (thresholds, budgets, regressions, a critical-case veto, pass^k) and `cerebro gate` for CI |
 | Find what to fix | Online scoring of production logs, failure pattern discovery with evidence |
 | Tell people | Markdown/HTML reports that state their own gaps |
 | Let an agent do the work | MCP server over the store, plus five skills with the procedures |
@@ -78,6 +79,23 @@ cerebro compare current-model candidate-model
 cerebro report candidate-model --base current-model     # reports/candidate-model.html
 cerebro gate candidate-model --strict                    # exit 1 if expectations fail
 ```
+
+Tag the rows that must never go wrong with `"tags": ["critical"]`: a
+candidate that wins every average and newly fails one of them is flagged in
+`compare`, in the report's verdict, and (with `[expectations.critical]`) fails
+the gate. Run `trials=3` and the summary adds pass@k and pass^k per score.
+To compare with the people doing the job today, score their recorded
+answers as a baseline (`{"id" or "input", "output", "latency_s", "cost_usd"}`
+per line; cases with no answer are left out, not failed):
+
+```
+cerebro import-outputs team_answers.jsonl --dataset golden --name support-team \
+    --source "support team" --scorers must_include must_not_include no_pii
+cerebro report candidate-model --base support-team
+```
+
+When you tune prompts rather than swap models, iterate on
+`ds.view(split="dev")` and confirm once on `ds.view(split="holdout")`.
 
 **3. Find what breaks in production.**
 

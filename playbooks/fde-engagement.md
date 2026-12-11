@@ -48,9 +48,15 @@ calibrated against your own review on 10-20 rows.
 ```
 cerebro datasets from-logs golden --where "json_extract(metadata,'$.route') = 'refunds'"
 cerebro datasets snapshot golden --snapshot v1
+cerebro datasets split golden            # ~20% held out by record id; tune on dev only
 cerebro eval evals/eval_app.py -- --models current-model
 cerebro gate current-model
 ```
+
+If people do this job today, collect their answers to the same rows (with
+handle time and cost per case) and score them as a baseline too:
+`cerebro import-outputs team.jsonl --dataset golden --name support-team --scorers ...`.
+The target is the current process, not zero.
 
 Deliverable: the baseline experiment, a gate result, and the worst rows,
 shown to the owner. This is usually where expectations get their real numbers.
@@ -98,6 +104,8 @@ engagement.
 
 - Comparing bare models when the app's retrieval or prompt is the problem.
 - Declaring a winner on 15 rows, one trial, and an interval that contains 0.
+- Declaring a winner on the average when it newly fails a critical case.
+- Hillclimbing on the whole dataset, so nothing is left to confirm the fix on.
 - Using the candidate model as its own judge, or an uncalibrated judge.
 - Copying production outputs into `expected` without review.
 - Loosening a threshold to make a run pass without the owner.
