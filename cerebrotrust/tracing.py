@@ -303,7 +303,12 @@ class Span:
         metrics.setdefault("start", self.start_ts)
         if self.end_ts is not None:
             metrics["end"] = self.end_ts
-            metrics["latency_s"] = round(self.end_ts - self.start_ts, 6)
+            if metrics.get("recorded"):
+                # a recorded answer (human baseline) keeps its recorded handle time,
+                # or none at all; the span's own duration is only the lookup
+                metrics["latency_s"] = metrics.get("latency_s")
+            else:
+                metrics["latency_s"] = round(self.end_ts - self.start_ts, 6)
         return {
             "id": self.id, "project": self.project, "trace_id": self.trace_id,
             "parent_id": self.parent_id, "name": self.name, "span_type": self.span_type,

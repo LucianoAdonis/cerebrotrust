@@ -49,6 +49,8 @@ def main() -> list:
     ap.add_argument("--judge", default=os.environ.get("CEREBRO_JUDGE_MODEL", "mock:judge"))
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--tag", default="", help="suffix for experiment names")
+    ap.add_argument("--split", choices=["dev", "holdout"],
+                    help="run one split of the golden set (tune on dev, confirm on holdout)")
     args = ap.parse_args()
 
     # Use the offline simulator unless the app is pointed somewhere else.
@@ -102,7 +104,8 @@ def main() -> list:
     for i, model in enumerate(args.models):
         os.environ["LARKSPUR_MODEL"] = model
         results.append(ct.Eval(
-            PROJECT, data=dataset, task=lambda input: answer(input["question"]),
+            PROJECT, data=dataset.view(split=args.split),
+            task=lambda input: answer(input["question"]),
             scores=scores, experiment_name=f"{model}{args.tag}", trials=args.trials,
             metadata={"model": model, "judge": args.judge, "notes": notes},
             eval_name="larkspur-golden",

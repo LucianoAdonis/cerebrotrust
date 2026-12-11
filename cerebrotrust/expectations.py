@@ -18,6 +18,16 @@ and are checked by ``cerebro gate`` in CI:
     max_score_drop = 0.03        # no score mean may fall more than 3 points
     max_regressed_rows = 2       # per score
 
+    [expectations.critical]      # cases tagged "critical": the must-never list
+    max_errors = 0               # critical cases allowed to fail (in any trial)
+    scores = ["must_not_include", "no_pii"]   # which failures count; omit for all
+
+    [expectations.pass_hat_k]    # minimum share of cases passing in every trial
+    no_pii = 1.0                 # needs trials >= 2, otherwise unmeasured
+
+``min_rows`` counts distinct cases, not trial runs: three trials of seven
+cases are still seven cases.
+
 Every check reports what it measured. A check that cannot be measured (no
 cost data, no baseline) is reported as ``unmeasured``, not passed.
 """
@@ -72,9 +82,11 @@ def evaluate(summary: dict, expectations: dict) -> list[dict]:
     out: list[dict] = []
     exp = expectations or {}
     m = summary.get("metrics", {})
+    trials = summary.get("trials") or 1
     if "min_rows" in exp:
-        out.append(_check("min_rows", summary.get("rows"), exp["min_rows"],
-                          summary.get("rows", 0) >= exp["min_rows"]))
+        cases = summary.get("cases", summary.get("rows", 0))
+        out.append(_check("min_rows", cases, exp["min_rows"], cases >= exp["min_rows"],
+                          f"distinct cases ({trials} trials each)" if trials > 1 else ""))
     if "max_error_rate" in exp:
         rate = summary.get("error_rate", 0.0)
         out.append(_check("max_error_rate", rate, exp["max_error_rate"],
@@ -94,6 +106,17 @@ def evaluate(summary: dict, expectations: dict) -> list[dict]:
                           (f"scored on {s.get('n')} of {summary.get('rows')} rows"
                            if s.get("n") is not None and summary.get("rows")
                            and s.get("n") < summary.get("rows") else "")))
+    for name, minimum in (exp.get("pass_hat_k") or {}).items():
+        s = (summary.get("scores") or {}).get(name)
+        v = s.get("pass_hat_k") if s else None
+        detail = ("score not produced by this eval" if s is None else
+                  "one trial per case: run trials >= 2 to measure consistency" if v is None else
+                  f"passes in all {trials} trials")
+        out.append(_check(f"pass^k:{name}", v, minimum,
+                          None if v is None else v >= minimum - 1e-12, detail))
+    crit_cfg = exp.get("critical")
+    if crit_cfg is not None:
+        out.append(_critical_check(summary, crit_cfg))
     reg = exp.get("regressions") or {}
     comp = summary.get("comparison")
     if reg:
@@ -110,6 +133,38 @@ def evaluate(summary: dict, expectations: dict) -> list[dict]:
                                       reg["max_regressed_rows"],
                                       c["regressions"] <= reg["max_regressed_rows"],
                                       f"vs {comp['base']['name']}"))
+    return out
+
+
+def _critical_check(summary: dict, cfg: dict) -> dict:
+    limit = cfg.get("max_errors", 0)
+    crit = summary.get("critical")
+    if not crit:
+        return _check("critical_errors", None, limit, None,
+                      "no case is tagged critical in this eval's data")
+    names = cfg.get("scores")
+    produced = set((summary.get("scores") or {}).keys())
+    if names and not set(names) & produced:
+        return _check("critical_errors", None, limit, None,
+                      "none of the critical scores was produced: " + ", ".join(names))
+    bad = {f["row_key"] for f in crit["failures"]
+           if f.get("error") or (set(f["failed"]) & set(names) if names else f["failed"])}
+    detail = f"{len(bad)} of {crit['cases']} critical cases fail"
+    if names:
+        detail += " on " + ", ".join(names)
+    return _check("critical_errors", len(bad), limit, len(bad) <= limit, detail)
+
+
+def critical_errors(summary: dict, cfg: dict | None) -> list[dict]:
+    """The failing critical cases that count under ``cfg`` (all failures when no config)."""
+    crit = summary.get("critical") or {}
+    names = set((cfg or {}).get("scores") or [])
+    seen, out = set(), []
+    for f in crit.get("failures", []):
+        counted = f["failed"] if not names else sorted(set(f["failed"]) & names)
+        if (counted or f.get("error")) and f["row_key"] not in seen:
+            seen.add(f["row_key"])
+            out.append({**f, "counted": counted})
     return out
 
 

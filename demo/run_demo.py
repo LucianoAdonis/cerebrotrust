@@ -12,8 +12,9 @@ What it shows, in the order an FDE would do it at a customer:
  5. Pattern discovery: the recurring ways it fails, with evidence.
  6. Turning flagged traces into a versioned dataset.
  7. Approach C: an experiment per model on the golden dataset, then compare.
- 8. The gate: check both models against the agreed expectations.
- 9. Reports a customer can read.
+ 8. The human baseline: score the support team's own answers the same way.
+ 9. The gate: check both models against the agreed expectations.
+10. Reports a customer can read.
 """
 
 from __future__ import annotations
@@ -115,14 +116,33 @@ def main() -> None:
     quick, careful = eval_larkspur.main()
     ct.Dataset(project, "golden", store).snapshot("golden-v1", "used for the first model comparison")
 
-    step(8, "Gate: check each model against the agreed expectations")
+    step(8, "Human baseline: the support team's answers, scored the same way")
+    from cerebrotrust import scorers as S
+    from cerebrotrust.baseline import import_outputs
+    human = import_outputs(
+        project, ct.Dataset(project, "golden", store).view(version="golden-v1"),
+        DEMO / "evals" / "human_answers.jsonl", source="the support team (simulated)",
+        scores=[S.must_include(), S.must_not_include(), S.max_words(120, name="max_words_120"),
+                S.no_pii(allow=["privacy@larkspur.example"])],
+        experiment_name="support-team", store=store,
+        notes=["The human answers, handle times and costs are invented for the demo "
+               "(cost = handle time at $0.70 a minute)."])
+    cmp = ct.compare(store, human.id, careful.id)
+    for n in ("must_include", "must_not_include", "no_pii"):
+        c = cmp["scores"][n]
+        print(f"  {n:<18} team {c['base'] * 100:5.1f}%  ->  careful {c['comparison'] * 100:5.1f}%")
+    new, fixed = ct.evals.critical_changes(cmp["critical"]["rows"], cfg["expectations"]["critical"]["scores"])
+    print(f"  critical cases the team got wrong and careful got right: {len(fixed)}; "
+          f"the reverse: {len(new)}")
+
+    step(9, "Gate: check each model against the agreed expectations")
     for r in (quick, careful):
         exp = store.get_experiment(r.id)
         checks = X.evaluate(exp["summary"], cfg["expectations"])
         print(f"\n{r.name}: {'PASS' if X.gate_passed(checks) else 'FAIL'}")
         print(X.format_checks(checks))
 
-    step(9, "Reports")
+    step(10, "Reports")
     out = DEMO / "reports"
     out.mkdir(exist_ok=True)
     rep = R.build(store, careful.id, quick.id, cfg)
@@ -130,6 +150,11 @@ def main() -> None:
     (out / "larkspur-careful-vs-quick.html").write_text(R.to_html(rep), encoding="utf-8")
     print(R.verdict(rep))
     print(f"wrote {out / 'larkspur-careful-vs-quick.html'}")
+    rep = R.build(store, careful.id, human.id, cfg)
+    (out / "larkspur-careful-vs-team.md").write_text(R.to_markdown(rep), encoding="utf-8")
+    (out / "larkspur-careful-vs-team.html").write_text(R.to_html(rep), encoding="utf-8")
+    print(R.verdict(rep))
+    print(f"wrote {out / 'larkspur-careful-vs-team.html'}")
     print(f"\nBrowse everything:  python -m cerebrotrust --db \"{DB}\" serve")
     models.shutdown()
 
