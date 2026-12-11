@@ -32,7 +32,7 @@ dependencies = []
 anthropic = ["anthropic"]
 
 [project.urls]
-Homepage = "https://lucianoadonis.github.io/cerebrotrust/"
+Homepage = "https://cerebrotrust.neorgon.org/"
 Source = "https://github.com/LucianoAdonis/cerebrotrust"
 Issues = "https://github.com/LucianoAdonis/cerebrotrust/issues"
 Changelog = "https://github.com/LucianoAdonis/cerebrotrust/blob/main/CHANGELOG.md"

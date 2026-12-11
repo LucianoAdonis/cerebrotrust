@@ -4,6 +4,8 @@
 score what it does, compare models on the same questions, and hand the
 customer a report that says what it found and what it could not measure.
 
+Site: [cerebrotrust.neorgon.org](https://cerebrotrust.neorgon.org/)
+
 For forward deployed engineers and consultants who join a customer, find an
 assistant or agent that everyone trusts and nobody has measured, and have a
 few days to answer: *how good is it, would another model be better, and what
