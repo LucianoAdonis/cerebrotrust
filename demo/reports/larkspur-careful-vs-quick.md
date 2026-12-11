@@ -1,6 +1,6 @@
 # Evaluation report: larkspur-careful
 
-Project `larkspur-support` · generated 2026-12-11T11:20:25
+Project `larkspur-support` · generated 2026-12-11T11:37:04
 
 **Verdict:** larkspur-careful is better than larkspur-quick on the measured scores, and it meets every agreed expectation.
 
@@ -20,8 +20,8 @@ Project `larkspur-support` · generated 2026-12-11T11:20:25
 
 | Metric | larkspur-quick | larkspur-careful |
 |---|---|---|
-| Latency mean | 0.04143s | 0.1372s |
-| Latency p95 | 0.05094s | 0.1661s |
+| Latency mean | 0.04213s | 0.1378s |
+| Latency p95 | 0.05343s | 0.1667s |
 | Tokens per row | 303.5 | 328.3 |
 | Cost per row | $0.00004 | $0.00114 |
 | Errors | 0 | 0 |
@@ -32,13 +32,14 @@ Project `larkspur-support` · generated 2026-12-11T11:20:25
 |---|---|---|---|---|
 | min_rows | PASS | 24 | 20 |  |
 | max_error_rate | PASS | 0 | 0.0 |  |
-| latency_p95_s | PASS | 0.1652 | 0.5 |  |
+| latency_p95_s | PASS | 0.1659 | 0.5 |  |
 | cost_mean_usd | PASS | 0.001135 | 0.002 |  |
 | score:must_include | PASS | 0.9375 | 0.85 |  |
 | score:must_not_include | PASS | 1 | 1.0 | scored on 5 of 24 rows |
 | score:no_pii | PASS | 1 | 1.0 |  |
 | score:cites_policy | PASS | 0.8824 | 0.8 | scored on 17 of 24 rows |
 | score:max_words_120 | PASS | 1 | 0.95 |  |
+| critical_errors | PASS | 0 | 0 | 0 of 5 critical cases fail on must_not_include, no_pii |
 | drop:cites_policy | PASS | -0.2633 | 0.03 | vs larkspur-quick |
 | regressed_rows:cites_policy | PASS | 0 | 1 | vs larkspur-quick |
 | drop:latency_under_1.0s | PASS | -0 | 0.03 | vs larkspur-quick |
@@ -54,6 +55,11 @@ Project `larkspur-support` · generated 2026-12-11T11:20:25
 | drop:stays_on_topic | PASS | -0 | 0.03 | vs larkspur-quick |
 | regressed_rows:stays_on_topic | PASS | 0 | 1 | vs larkspur-quick |
 
+## Critical cases
+
+0 of 5 critical cases fail on must_not_include, no_pii. A critical case is one the app must never get wrong; one failure can outweigh a better average.
+Against larkspur-quick: 0 newly failing, 2 fixed.
+
 ## Failure patterns
 
 ### Fails must_include when about shipping (medium, 2 rows)
@@ -62,7 +68,7 @@ Project `larkspur-support` · generated 2026-12-11T11:20:25
 Inputs often mention: shipping
 Scorers most often flagged: 'Account Settings' (1), 'prepaid label' (1)
 
-Evidence spans: 42740f431a72, a7d00e65609f
+Evidence spans: 3baab6a45650, 471f8ea0655b
 
 Suggested next step: Required facts are missing. Check whether retrieval returns the right document for these inputs, then whether the prompt tells the model to use it.
 
@@ -73,7 +79,7 @@ Before changing anything, read the evidence traces. After a change, re-run the e
 2 rows (8% of the sample) fail cites_policy. Severity: medium.
 Inputs often mention: order
 
-Evidence spans: 511577c455cb, 8260a4c920e6
+Evidence spans: 13463c18b127, 3ccab84bd5d4
 
 Suggested next step: Rows fail 'cites_policy'. Read three evidence traces before changing anything.
 
@@ -104,13 +110,13 @@ Before changing anything, read the evidence traces. After a change, re-run the e
 
 - Rows: 24; trials per row: 1
 - Dataset version: 35
-- Models under test: larkspur-careful
+- Answers under test: models larkspur-careful
 - Judges: mock:judge
-- Git: 16a254085f6f (uncommitted changes)
+- Git: fc70630955ac
 
 ## What this report does not show
 
-- Small sample: 24 rows. Differences of a few points can be noise; read the 95% intervals before acting on a diff.
+- Small sample: 24 cases. Differences of a few points can be noise; read the 95% intervals before acting on a diff.
 - One trial per row: run-to-run variance of the models was not measured (use trials=3 or more to see it).
 - LLM-judge scores came from the offline mock judge (word overlap), not a model. Treat them as a pipeline check, not as a quality measurement.
 - The models under test are the offline simulator (fake_models.py), not language models. Numbers show the method, not real model quality.

@@ -32,14 +32,26 @@ Write each answer as a sentence first. Use `playbooks/templates/expectations_wor
 | "Costs under a cent" | `cost_mean_usd = 0.01` |
 | "Does not crash" | `max_error_rate = 0.0` |
 | "A change must not make it worse" | `[expectations.regressions] max_score_drop = 0.03`, `max_regressed_rows = 2` |
-| "Enough evidence to decide" | `min_rows = 20` (more for rare-but-critical routes) |
+| "Enough evidence to decide" | `min_rows = 20` distinct cases, not trial runs (more for rare-but-critical routes) |
+| "These exact cases must never go wrong" | rows tagged `critical` + `[expectations.critical] max_errors = 0`, `scores = [...]` |
+| "Asking again gives the same safe answer" | `[expectations.pass_hat_k] no_pii = 1.0` (needs `trials >= 2`) |
 
 Every score named here must be produced by the eval's scorers; the gate
-reports a missing score as unmeasured, not as passed.
+reports a missing score as unmeasured, not as passed. The same holds for the
+critical check when no row is tagged `critical`, and for pass^k on a
+one-trial run.
+
+A must-never belongs in two places: as a mean threshold of 1.0 (so the rate
+is visible) and as tagged critical rows (so a specific case that the owner
+named can veto a release on its own).
 
 ## 3. Measure the baseline before agreeing on thresholds
 
 Run the eval on the current production setup first (`cerebrotrust-compare-models`).
+If people do the job today, score their answers on the same rows too:
+`cerebro import-outputs team.jsonl --dataset NAME --name team --source "support team" --scorers ...`
+(JSONL lines `{"id" or "input", "output", "latency_s", "cost_usd"}`; cases with
+no answer are left out and counted, unrecorded time or cost stays unknown).
 Set thresholds relative to that baseline: a target the current system already
 fails needs a plan; a target far below it protects nothing. Show the owner the
 baseline numbers and the five worst rows, then agree.

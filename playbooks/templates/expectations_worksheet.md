@@ -13,11 +13,15 @@ App: ______________________  Owner: ______________________  Date: __________
 | 4 | "Replies feel instant in the chat widget" | no | `latency_p95_s` | trace latency | | |
 | 5 | "It costs less than ___ per conversation" | no | `cost_mean_usd` | trace cost | | |
 | 6 | "A change never makes it noticeably worse" | no | `regressions.max_score_drop` | experiment comparison | n/a | |
-| 7 | | | | | | |
+| 7 | "None of these specific cases may ever go wrong" | yes | `critical.max_errors = 0` | rows tagged `critical` | | 0 |
+| 8 | "Asking twice gives the same safe answer" | yes | `pass_hat_k.<score>` | the same scorer over 3+ trials | | |
+| 9 | | | | | | |
 
 Questions to ask:
 
 - Which routes or customers matter most if they go wrong? (They need more rows in the dataset.)
+- Which exact cases must never fail? Write each one as a dataset row tagged `critical`;
+  a model that wins on average and fails one of them does not ship.
 - Who reviews judge-scored criteria before we trust the judge?
 - What happens when the gate fails: block the deploy, or alert a person?
 - When do we revisit these numbers?

@@ -1,7 +1,7 @@
 {
   "name": "cerebrotrust",
   "version": "0.2.0",
-  "description": "Skills for forward deployed engineers: instrument an existing AI app, set expectations, compare models, investigate failures and write reports, using the Cerebrotrust toolkit.",
+  "description": "Skills for forward deployed engineers, one per step of the FDE method: intake and baseline, instrument, replay tool calls, set expectations, compare models, investigate failures, shadow mode, report, roll out and watch, using the Cerebrotrust toolkit.",
   "author": { "name": "LucianoAdonis" },
   "license": "Apache-2.0",
   "repository": "https://github.com/LucianoAdonis/cerebrotrust",

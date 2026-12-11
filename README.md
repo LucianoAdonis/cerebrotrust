@@ -54,19 +54,22 @@ cerebro compare larkspur-quick larkspur-careful
 larkspur-quick -> larkspur-careful: IMPROVEMENT (24 aligned rows)
   cites_policy                   61.9% ->   88.2%   +26.3 pts  ci95=+5.9..+47.1  better=4 worse=0
   must_include                   64.6% ->   93.8%   +29.2 pts  ci95=+12.5..+50.0  better=7 worse=0
-  must_not_include               80.0% ->  100.0%   +20.0 pts  ci95=+0.0..+60.0  better=1 worse=0
-  no_pii                         87.5% ->  100.0%   +12.5 pts  ci95=+0.0..+25.0  better=3 worse=0
+  must_not_include               80.0% ->  100.0%   +20.0 pts  ci95=+0.0..+60.0  better=1 worse=0  (within noise)
+  no_pii                         87.5% ->  100.0%   +12.5 pts  ci95=+0.0..+25.0  better=3 worse=0  (within noise)
   ...
+  critical cases: 5 aligned, 0 newly failing, 3 fixed
   latency_p95_s                      0.0505 -> 0.1683
   cost_mean_usd                   $4.44e-05 -> $0.00114
 ```
 
-Better on every check, about three times slower and 25 times the cost per
-request. Is that inside what the customer agreed to?
+Better on required facts and policy citations, with two gains too small to
+tell from noise on 24 questions; it fixes 3 of the 5 cases tagged critical
+and breaks none. It is also about three times slower and costs 25 times as
+much per request. Is that inside what the customer agreed to?
 
 ```
 cerebro gate larkspur-careful --strict      # PASS, exit 0
-cerebro gate larkspur-quick                 # FAIL on must_include, no_pii, ..., exit 1
+cerebro gate larkspur-quick                 # FAIL: must_include, no_pii, 2 of 5 critical cases, ... exit 1
 cerebro serve                               # browse it all at http://127.0.0.1:8765
 ```
 
@@ -90,7 +93,23 @@ the point is the shape of the work. The report is in
 | **Model migration decision.** Move to model B, or to a local model? | One `Eval` per model on the same dataset version, `cerebro compare`, `cerebro report` |
 | **Locked-down environment.** No new services, no outbound data. | A 110 KB wheel with no dependencies and one SQLite file |
 | **Agreed quality bar in CI.** | `[expectations]` in `cerebrotrust.toml`, `cerebro gate --strict` |
-| **Let an agent dig.** | The MCP server plus five skills that hold the procedures |
+| **Beat what people do today.** | `cerebro import-outputs`: the team's recorded answers scored as a baseline experiment |
+| **Let an agent dig.** | The MCP server plus ten skills, one per step of the FDE method |
+
+## What is in the box
+
+| Need | Tool |
+|---|---|
+| See what the app does | Tracing (`@traced`, spans, SDK wrappers, HTTP auto-patch), a **recording proxy** for any language, a JS SDK, a span collector, a web viewer |
+| Know how good it is | Scorers (code checks, LLM judges, human review), versioned datasets with a held-out split, experiments with pass@k and pass^k over trials |
+| Beat what people do today | `import_outputs` / `cerebro import-outputs`: the team's recorded answers become an experiment, scored by the same scorers, with handle time and cost per case |
+| Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals (flagged when within noise), critical cases newly failing, latency and cost |
+| Agree what good enough means | `cerebrotrust.toml` expectations (thresholds, budgets, regressions, a critical-case veto, pass^k) and `cerebro gate` for CI |
+| Find what to fix | Online scoring of production logs, failure pattern discovery with evidence |
+| Tell people | Markdown/HTML reports that state their own gaps |
+| Let an agent do the work | MCP server over the store, plus ten skills (one per step of the FDE method) served as a Claude Code plugin, MCP prompts and a `/.well-known/agent-skills` index |
+| Run evals without touching live systems | `cerebro replay`: a mock MCP server answering from recorded production tool calls |
+| Know when to roll back | `cerebro watch`: live metrics against `[watch]` limits, exit 1 is the trigger |
 
 ## Why this and not Arize Phoenix or Braintrust
 
@@ -183,6 +202,23 @@ cerebro report candidate-model --base current-model      # reports/candidate-mod
 cerebro gate candidate-model --strict                    # exit 1 if expectations fail
 ```
 
+Tag the rows that must never go wrong with `"tags": ["critical"]`: a
+candidate that wins every average and newly fails one of them is flagged in
+`compare`, in the report's verdict, and (with `[expectations.critical]`) fails
+the gate. Run `trials=3` and the summary adds pass@k and pass^k per score.
+To compare with the people doing the job today, score their recorded
+answers as a baseline (`{"id" or "input", "output", "latency_s", "cost_usd"}`
+per line; cases with no answer are left out, not failed):
+
+```
+cerebro import-outputs team_answers.jsonl --dataset golden --name support-team \
+    --source "support team" --scorers must_include must_not_include no_pii
+cerebro report candidate-model --base support-team
+```
+
+When you tune prompts rather than swap models, iterate on
+`ds.view(split="dev")` and confirm once on `ds.view(split="holdout")`.
+
 **3. Find what breaks in production.**
 
 ```
@@ -202,9 +238,19 @@ claude mcp add cerebrotrust -- python -m cerebrotrust mcp
 ```
 
 Then ask: "find the top failure pattern in acme's logs and propose a fix".
-The skills in [skills/](skills/) tell the agent how to instrument, set
-expectations, compare models, investigate, and report. The repo is also a
-Claude Code plugin (`.claude-plugin/plugin.json`).
+The skills in [skills/](skills/) tell the agent how to do each step, from
+intake to rollout ([docs/skills.md](docs/skills.md) maps them to the FDE
+method). The repo is also a Claude Code plugin and marketplace:
+
+```
+/plugin marketplace add LucianoAdonis/cerebrotrust
+/plugin install cerebrotrust@cerebrotrust
+```
+
+Agents without Claude Code get the same skills from the MCP server
+(`get_skill`, or MCP prompts) or over HTTP from `cerebro serve` at
+`/.well-known/agent-skills/index.json`. The skills ship in the package, so
+`cerebro skills list` works after `pip install` too.
 
 ## Models and cost
 
@@ -255,9 +301,10 @@ true}`; without it tokens and cost are recorded as unknown.
 ```
 cerebrotrust/      the package: store, tracing, providers, wrappers, autopatch, proxy,
                    scorers, datasets, evals, expectations, online, patterns, report,
-                   server + ui.html, mcp, cli, demo
+                   server + ui.html, mcp, cli, skills, replay, watch, demo
 sdk-js/            Node tracing SDK (posts to `cerebro serve`)
-skills/            five agent skills (Claude Code plugin layout)
+skills/            ten agent skills (Claude Code plugin layout; see docs/skills.md;
+                   shipped in the wheel as cerebrotrust._skills)
 playbooks/         FDE engagement playbook and templates
 demo/              Larkspur assistant, model simulator, eval, end-to-end script
                    (shipped in the wheel as cerebrotrust._demo)

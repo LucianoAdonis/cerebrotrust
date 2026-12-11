@@ -42,12 +42,14 @@ cerebro = "cerebrotrust.cli:main"
 
 [tool.setuptools]
 # The offline demo (demo/ in the repo) ships inside the wheel so that
-# `pip install cerebrotrust && cerebro demo` works without a checkout.
+# `pip install cerebrotrust && cerebro demo` works without a checkout; the
+# agent skills (skills/) ship the same way for `cerebro skills` and the MCP server.
 packages = ["cerebrotrust", "cerebrotrust._demo", "cerebrotrust._demo.larkspur_assistant",
-            "cerebrotrust._demo.evals", "cerebrotrust._demo.reports"]
+            "cerebrotrust._demo.evals", "cerebrotrust._demo.reports", "cerebrotrust._skills"]
 
 [tool.setuptools.package-dir]
 "cerebrotrust._demo" = "demo"
+"cerebrotrust._skills" = "skills"
 
 [tool.setuptools.package-data]
 cerebrotrust = ["ui.html"]
@@ -55,3 +57,4 @@ cerebrotrust = ["ui.html"]
 "cerebrotrust._demo.larkspur_assistant" = ["*.json"]
 "cerebrotrust._demo.evals" = ["*.jsonl"]
 "cerebrotrust._demo.reports" = ["*.md", "*.html"]
+"cerebrotrust._skills" = ["*/SKILL.md"]

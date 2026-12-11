@@ -28,13 +28,26 @@ with one `trace_id`; the root has no parent.
 **Experiment**: one run of `Eval()`. Its rows are root spans of type `eval`
 with `source=experiment`; each holds input, expected, output, scores, and
 task-level metrics rolled up from the `llm` spans underneath (calls, tokens,
-cost). The experiment stores git commit/branch/dirty, dataset id and version,
-baseline id, and a summary (score means, pass rates, latency percentiles,
-cost, comparison with the baseline).
+cost). The experiment stores git commit/branch/dirty, dataset id and version
+(and split, when run on a view), baseline id, and a summary: score means and
+pass rates; `rows` (trial runs), `cases` (distinct rows) and `trials`; with
+trials > 1, `pass_at_k` and `pass_hat_k` per score; `critical` (cases tagged
+critical and their failures); latency percentiles, cost, and the comparison
+with the baseline (per score `ci95` and `significant`, plus critical cases
+newly failing and fixed).
+
+**Recorded experiment** (`baseline.py`): a task may return
+`Recorded(output, latency_s, cost_usd)` instead of producing an answer. The
+row then carries the recorded handle time and cost (`metrics.recorded = true`;
+`None` stays unknown, never the lookup time), which is how a human baseline
+lands in the same tables, comparisons and reports as a model run.
 
 **Dataset**: append-only `dataset_events` (`upsert` or `delete`, with a
 global increasing `xact`). The version is the latest `xact`; any version is
-rebuilt by replaying events. `dataset_snapshots` names versions.
+rebuilt by replaying events. `dataset_snapshots` names versions. Splits are
+not stored: a record is `holdout` when a hash of its id falls under the
+holdout share (or `metadata.split` pins it), so the assignment is stable as
+the dataset grows and identical on every machine.
 
 **Scores** are floats in [0, 1] or `None` (not applicable, skipped, or the
 scorer failed). Scorer detail (missing phrases, judge reasons) is kept in
@@ -49,7 +62,13 @@ scorer failed). Scorer detail (missing phrases, judge reasons) is kept in
 - **Row alignment by dataset record id**, falling back to an input hash, so
   edits to a row's expected answer do not break comparisons.
 - **Paired bootstrap** (2,000 resamples, fixed seed) for score differences:
-  cheap, assumption-light, and honest about small samples.
+  cheap, assumption-light, and honest about small samples. A difference is
+  called `significant` only when its interval excludes 0; the report's verdict
+  says so when none is.
+- **Critical cases are counted per case, not averaged.** A mean hides one
+  model fixing ten rows and breaking a different one; the one it breaks may be
+  the case that matters. The comparison grade still reads means only, so the
+  critical veto is reported beside it rather than folded into it.
 - **Read-only SQL** for people and agents: single SELECT/WITH statement,
   opened on a read-only connection.
 - **Judges see delimited data** (`[BEGIN OUTPUT] ... [END OUTPUT]`) and are

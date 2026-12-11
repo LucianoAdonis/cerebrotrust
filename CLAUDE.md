@@ -22,5 +22,9 @@ agent skills for forward deployed engineers. See README.md.
 - README, `site/index.html` and `docs/why-cerebrotrust.md` make claims to
   customers: keep each one backed by a command that shows it, and re-check
   competitor facts on the web before changing them.
-- Skills live in `skills/<name>/SKILL.md`; the MCP server (`cerebrotrust/mcp.py`)
+- Skills live in `skills/<name>/SKILL.md` and are served three ways from those
+  same files (plugin, MCP prompts + `get_skill`, `/.well-known/agent-skills`);
+  `cerebro skills list` must exit 0. See docs/skills.md. Glass Box publishes a
+  copy generated from this folder, so a skill change needs its export re-run there.
+- The MCP server (`cerebrotrust/mcp.py`)
   is registered in `.mcp.json`.

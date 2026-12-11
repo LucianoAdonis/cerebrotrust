@@ -127,7 +127,8 @@ cerebro demo</pre>
     larkspur-careful
 IMPROVEMENT (24 aligned rows)
   must_include  64.6% -&gt; 93.8%  <span class="ok">+29.2</span>
-  no_pii        87.5% -&gt; 100%   <span class="ok">+12.5</span>
+  no_pii        87.5% -&gt; 100%   +12.5 (noise)
+  critical cases: 3 fixed, 0 broken
   latency_p95   0.05s -&gt; 0.17s
   cost/request  $0.00004 -&gt; $0.00114</pre>
     </div>
@@ -161,7 +162,7 @@ Gate for larkspur-quick: <span class="no">FAIL</span>
     <tr><td>Model migration decision</td><td>One eval per model on the same dataset version; <code>compare</code>; <code>report</code></td><td>Improvements, regressions, intervals, latency and cost per request</td></tr>
     <tr><td>Locked-down environment</td><td>A 110 KB wheel with no dependencies; one SQLite file</td><td>Nothing leaves the machine you ran it on</td></tr>
     <tr><td>Agreed quality bar in CI</td><td><code>[expectations]</code> in <code>cerebrotrust.toml</code>; <code>cerebro gate --strict</code></td><td>A build that fails when the bar is not met or not measured</td></tr>
-    <tr><td>Agent-assisted investigation</td><td>The MCP server plus five skills</td><td>An agent that reads traces, runs read-only SQL and drafts the report</td></tr>
+    <tr><td>Agent-assisted investigation</td><td>The MCP server plus ten skills</td><td>An agent that reads traces, runs read-only SQL and drafts the report</td></tr>
   </table></div>
 </div></section>
 

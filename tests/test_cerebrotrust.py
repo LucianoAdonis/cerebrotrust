@@ -232,6 +232,146 @@ class EvalTests(Base):
         self.assertGreater(hi, 0)
 
 
+class TrialsCriticalSplitTests(Base):
+    def test_pass_at_k_and_pass_hat_k(self):
+        calls: dict = {}
+        lock = threading.Lock()
+
+        def flaky(x):  # input 0 passes on the first call only; the rest always pass
+            with lock:
+                calls[x] = calls.get(x, 0) + 1
+                n = calls[x]
+            return x * 2 if (x != 0 or n == 1) else -1
+
+        r = ct.Eval("test", [{"input": i, "expected": i * 2} for i in range(4)], flaky,
+                    scores=[S.exact_match()], trials=3, quiet=True, max_concurrency=1)
+        s = r.summary["scores"]["exact_match"]
+        self.assertEqual((r.summary["rows"], r.summary["cases"], r.summary["trials"]), (12, 4, 3))
+        self.assertEqual(s["pass_at_k"], 1.0)
+        self.assertEqual(s["pass_hat_k"], 0.75)
+        checks = X.evaluate(r.summary, {"min_rows": 5, "pass_hat_k": {"exact_match": 1.0}})
+        status = {c["check"]: c["status"] for c in checks}
+        self.assertEqual(status["min_rows"], "fail")  # 4 cases, not 12 trial runs
+        self.assertEqual(status["pass^k:exact_match"], "fail")
+        one = ct.Eval("test", [{"input": 1, "expected": 2}], lambda x: 2,
+                      scores=[S.exact_match()], quiet=True, eval_name="single")
+        c = X.evaluate(one.summary, {"pass_hat_k": {"exact_match": 1.0}})[0]
+        self.assertEqual(c["status"], "unmeasured")
+
+    def critical_pair(self):
+        data = [{"input": i, "expected": i, "tags": ["critical"] if i < 2 else []} for i in range(6)]
+        base = ct.Eval("test", data, lambda x: -1 if x in (0, 3) else x, scores=[S.exact_match()],
+                       experiment_name="crit-base", quiet=True)
+        # better on average (fixes 0 and 3, breaks only 1), but 1 is critical
+        cand = ct.Eval("test", data, lambda x: -1 if x == 1 else x, scores=[S.exact_match()],
+                       experiment_name="crit-cand", quiet=True)
+        return base, cand
+
+    def test_critical_cases_gate_and_compare(self):
+        base, cand = self.critical_pair()
+        self.assertEqual(cand.summary["critical"]["cases"], 2)
+        self.assertEqual(len(cand.comparison["critical"]["new_failures"]), 1)
+        self.assertEqual(len(cand.comparison["critical"]["fixed"]), 1)
+        check = X.evaluate(cand.summary, {"critical": {"max_errors": 0}})[0]
+        self.assertEqual((check["check"], check["status"], check["measured"]), ("critical_errors", "fail", 1))
+        other = X.evaluate(cand.summary, {"critical": {"scores": ["no_pii"]}})[0]
+        self.assertEqual(other["status"], "unmeasured")  # that score was never produced
+        plain = ct.Eval("test", [{"input": 1, "expected": 1}], lambda x: x,
+                        scores=[S.exact_match()], quiet=True, eval_name="plain")
+        self.assertEqual(X.evaluate(plain.summary, {"critical": {}})[0]["status"], "unmeasured")
+
+    def test_report_names_critical_and_noise(self):
+        base, cand = self.critical_pair()
+        r = report.build(self.store, cand.id, base.id, {"expectations": {"critical": {"max_errors": 0}}})
+        v = report.verdict(r)
+        self.assertEqual(r["comparison"]["grade"], "improvement")
+        self.assertIn("critical case(s) that crit-base passed", v)
+        self.assertIn("no score difference is clear of noise", v)  # +1 / -1 rows: interval spans 0
+        md = report.to_markdown(r)
+        self.assertIn("## Critical cases", md)
+        self.assertIn("1 newly failing, 1 fixed", md)
+        self.assertIn("Critical cases", report.to_html(r))
+        plain = ct.Eval("test", [{"input": i, "expected": i} for i in range(3)], lambda x: x,
+                        scores=[S.exact_match()], quiet=True, eval_name="plain")
+        self.assertIn("No case is tagged critical",
+                      report.to_markdown(report.build(self.store, plain.id)))
+
+    def test_holdout_split_is_stable_and_recorded(self):
+        ds = ct.Dataset("test", "golden", self.store)
+        for i in range(200):
+            ds.insert({"q": i}, expected=i)
+        ds.insert({"q": "pinned"}, metadata={"split": "holdout"})
+        parts = ds.splits()
+        self.assertEqual(sum(len(v) for v in parts.values()), 201)
+        self.assertTrue(20 <= len(parts["holdout"]) <= 70)  # ~20% of 200, plus the pinned row
+        pinned = [r for r in ds.records() if r["input"] == {"q": "pinned"}][0]
+        self.assertIn(pinned["id"], parts["holdout"])
+        dev = ds.view(split="dev")
+        ds.insert({"q": "late"})  # added after the view: must not leak into it
+        self.assertEqual(len(dev), len(parts["dev"]))
+        self.assertEqual(ds.splits(dev.version), parts)
+        r = ct.Eval("test", dev, lambda x: x["q"], scores=[S.exact_match()], quiet=True)
+        exp = self.store.get_experiment(r.id)
+        self.assertEqual(exp["metadata"]["split"], "dev")
+        self.assertEqual(exp["dataset_version"], dev.version)
+        self.assertIn("dev split only", report.to_markdown(report.build(self.store, r.id)))
+
+
+class BaselineTests(Base):
+    def test_import_outputs_scores_recorded_answers(self):
+        from cerebrotrust.baseline import import_outputs
+        ds = ct.Dataset("test", "golden", self.store)
+        ids = [ds.insert({"q": i}, expected=str(i), tags=["critical"] if i == 0 else None)
+               for i in range(4)]
+        recorded = [
+            {"id": ids[0], "output": "wrong", "latency_s": 300, "cost_usd": 3.5},   # by id
+            {"input": {"q": 1}, "output": "1", "latency_s": 120, "cost_usd": 1.4},  # by input
+            {"id": ids[2], "output": "2"},                                        # nothing recorded
+        ]
+        h = import_outputs("test", ds, recorded, scores=[S.exact_match()],
+                           experiment_name="team", quiet=True)
+        self.assertEqual(h.summary["cases"], 3)  # row 3 has no answer: left out, not failed
+        self.assertEqual(h.summary["errors"], 0)
+        self.assertAlmostEqual(h.summary["scores"]["exact_match"]["mean"], 2 / 3)
+        self.assertIsNone(h.summary["metrics"]["cost_total_usd"])  # one case has no recorded cost
+        self.assertEqual(h.summary["metrics"]["latency_p95_s"] is not None, True)
+        exp = self.store.get_experiment(h.id)
+        self.assertTrue(exp["metadata"]["recorded"])
+        self.assertEqual(exp["dataset_version"], ds.version)
+        self.assertTrue(any("1 of 4 cases have no recorded answer" in n for n in exp["metadata"]["notes"]))
+        spans = {sp["row_key"]: sp for sp in self.store.root_spans(source="experiment",
+                                                                    experiment_id=h.id)}
+        self.assertEqual(spans[ids[0]]["metrics"]["latency_s"], 300)   # recorded, not the lookup time
+        self.assertIsNone(spans[ids[2]]["metrics"]["latency_s"])      # unknown, not ~0
+        model = ct.Eval("test", ds, lambda x: str(x["q"]), scores=[S.exact_match()],
+                        experiment_name="model", quiet=True)
+        self.assertIsNone(model.comparison)  # the recorded run is not picked as an automatic baseline
+        c = ct.compare(self.store, h.id, model.id)
+        self.assertEqual(c["aligned_rows"], 3)
+        self.assertEqual(len(c["critical"]["fixed"]), 1)
+        r = report.build(self.store, model.id, h.id)
+        md = report.to_markdown(r)
+        self.assertIn("Baseline team: Answers were recorded from human", md)
+        hm = report.to_markdown(report.build(self.store, h.id))
+        self.assertIn("recorded answers from human", hm)
+
+    def test_import_outputs_cli(self):
+        ds = ct.Dataset("test", "golden", self.store)
+        ds.insert({"q": "a"}, expected="A")
+        ds.insert({"q": "b"}, expected="B")
+        f = Path(self.tmp) / "team.jsonl"
+        f.write_text('{"input": {"q": "a"}, "output": "A", "latency_s": 60}\n', encoding="utf-8")
+        env = {**os.environ, "PYTHONPATH": str(ROOT)}
+        out = subprocess.run([sys.executable, "-m", "cerebrotrust", "--db", str(self.store.path),
+                              "import-outputs", str(f), "--dataset", "golden", "--project", "test",
+                              "--name", "team", "--scorers", "exact_match", "--json"],
+                             capture_output=True, text=True, env=env, cwd=self.tmp)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        res = json.loads(out.stdout)
+        self.assertEqual(res["summary"]["cases"], 1)
+        self.assertEqual(res["summary"]["scores"]["exact_match"]["mean"], 1.0)
+
+
 class PatternTests(Base):
     def test_discover_groups_and_facets(self):
         for i in range(30):

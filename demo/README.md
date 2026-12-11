@@ -23,6 +23,7 @@ python -m cerebrotrust --db demo/.cerebrotrust/cerebro.db serve     # browse the
 | `larkspur_assistant/instrumented.py` | Approach B: traces the app from outside (HTTP auto-patch + decorators applied to its functions). |
 | `larkspur_assistant/traffic.py` | 150 production-like requests with users and channels. |
 | `evals/golden.jsonl` | 24 hand-written questions across six routes with required facts and forbidden content. |
+| `evals/human_answers.jsonl` | The support team's answers to 20 of the 24 golden questions, with handle time and cost. **Invented** for the demo. |
 | `evals/eval_larkspur.py` | Approach C: one experiment per model, seven scorers (one is an LLM judge). |
 | `cerebrotrust.toml` | Simulated prices, the agreed expectations, online scorers. |
 | `run_demo.py` | The whole loop, step by step. |
@@ -40,6 +41,12 @@ is the shape of the work.
   facts (+29 points), policy citation, forbidden promises and personal data,
   passes every agreed expectation, and costs about 25 times more per request
   (still inside the agreed budget). `larkspur-quick` fails the gate.
+- **Against the people doing the job**: the support team's recorded answers,
+  scored the same way, get more facts right than `larkspur-quick` but promise
+  a refund on worn boots and paste a customer's email into a reply: two
+  critical cases that `larkspur-careful` gets right. The report says the
+  differences on 20 cases are within noise, and that handle time and model
+  latency measure different things. `reports/larkspur-careful-vs-team.md`.
 - **A finding that is not about the model**: both models miss facts on
   "Do I have to pay for return shipping?" and "How do I change my shipping
   address?". The traces show why: keyword retrieval matches "shipping" and

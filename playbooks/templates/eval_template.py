@@ -52,13 +52,16 @@ def main():
     ap.add_argument("--judge", default=os.environ.get("CEREBRO_JUDGE_MODEL", "anthropic:claude-opus-5-5"))
     ap.add_argument("--trials", type=int, default=1)
     ap.add_argument("--snapshot", help="run on a named dataset snapshot instead of the latest version")
+    ap.add_argument("--split", choices=["dev", "holdout"],
+                    help="tune on dev; run holdout only to confirm a change you already chose")
     args = ap.parse_args()
 
     ct.init(PROJECT)
     ds = ct.Dataset(PROJECT, "golden")
     ds.load_jsonl(DATASET_FILE)
-    # TODO 4: if the dataset is pinned, pass records of that version instead.
-    data = ds if not args.snapshot else ds.records(args.snapshot)
+    # One fixed version (the snapshot, or the current one) and optionally one split.
+    # A view keeps the dataset id and version on the experiment, so the run can be reproduced.
+    data = ds.view(split=args.split, version=args.snapshot)
 
     results = []
     for i, model in enumerate(args.models):

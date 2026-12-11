@@ -1,0 +1,12 @@
+{
+  "name": "cerebrotrust",
+  "description": "Cerebrotrust: FDE skills and an MCP server for measuring and improving AI apps you did not build.",
+  "owner": { "name": "LucianoAdonis" },
+  "plugins": [
+    {
+      "name": "cerebrotrust",
+      "source": "./",
+      "description": "Ten FDE skills (intake, instrument, replay, expectations, compare models, investigate, shadow, report, rollout, engagement map) plus the cerebrotrust MCP server."
+    }
+  ]
+}

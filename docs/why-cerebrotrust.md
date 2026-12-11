@@ -19,7 +19,7 @@ end. They change; check them before you quote them to a customer.
 | **Model migration decision.** "Should we move from model A to B, or to a local model?" | One `Eval` per model on the same dataset version; `cerebro compare`; `cerebro report` | A report with row-by-row improvements and regressions, 95% intervals, latency and cost per request, and a section listing what it does not show |
 | **Locked-down environment.** No new services, no outbound data, sometimes no internet. | `pip install` a 110 KB wheel with no dependencies; one SQLite file | Everything stays on the machine you ran it on |
 | **Agreed quality bar in CI.** The customer and you write down what "good enough" means. | `cerebrotrust.toml` `[expectations]`; `cerebro gate --strict` in CI | A gate that fails the build, where an unmeasured check counts as not passed |
-| **Agent-assisted investigation.** You want Claude (or another agent) to do the digging. | `claude mcp add cerebrotrust -- python -m cerebrotrust mcp` plus the five skills in `skills/` | The agent reads traces, runs read-only SQL, compares runs and drafts the report, with the customer's approved model |
+| **Agent-assisted investigation.** You want Claude (or another agent) to do the digging. | `claude mcp add cerebrotrust -- python -m cerebrotrust mcp` plus the ten skills in `skills/` | The agent reads traces, runs read-only SQL, compares runs and drafts the report, with the customer's approved model |
 
 ## Side by side
 

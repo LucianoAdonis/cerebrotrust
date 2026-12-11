@@ -19,7 +19,7 @@ from . import online
 from . import patterns as P
 from . import report as R
 from .datasets import Dataset
-from .evals import compare
+from .evals import compare, format_summary
 from .store import get_store
 from . import __version__
 
@@ -47,6 +47,16 @@ latency_p95_s = 5.0
 [expectations.regressions]
 max_score_drop = 0.03
 max_regressed_rows = 2
+
+# The must-never list: dataset rows tagged "critical" (or metadata.critical = true).
+# One failing critical case fails the gate however good the averages are.
+# [expectations.critical]
+# max_errors = 0
+# scores = ["must_not_include", "no_pii"]   # omit to count any failed score
+
+# Consistency: share of cases passing in every trial (run Eval with trials >= 3).
+# [expectations.pass_hat_k]
+# no_pii = 1.0
 
 # Scorers applied to production logs by `cerebro score-logs`.
 [online]
@@ -143,7 +153,7 @@ def cmd_experiments(args, cfg) -> int:
         scores = "  ".join(f"{k}={v['mean'] * 100:.0f}%" for k, v in (s.get("scores") or {}).items()
                            if v.get("mean") is not None)
         grade = (s.get("comparison") or {}).get("grade", "")
-        print(f"{e['id'][:10]}  {e['name']:<28} rows={s.get('rows', '?'):<4} {scores}  {grade}")
+        print(f"{e['id'][:10]}  {e['name']:<28} cases={s.get('cases', s.get('rows', '?')):<4} {scores}  {grade}")
     return 0
 
 
@@ -170,7 +180,14 @@ def cmd_compare(args, cfg) -> int:
         print(f"  {n:<28} {s['base'] * 100 if s['base'] is not None else float('nan'):6.1f}% -> "
               f"{s['comparison'] * 100 if s['comparison'] is not None else float('nan'):6.1f}%  "
               f"{(d or 0) * 100:+6.1f} pts  ci95={'n/a' if not ci else f'{ci[0] * 100:+.1f}..{ci[1] * 100:+.1f}'}"
-              f"  better={s['improvements']} worse={s['regressions']}")
+              f"  better={s['improvements']} worse={s['regressions']}"
+              f"{'' if s.get('significant') or not d else '  (within noise)'}")
+    crit = c.get("critical") or {}
+    if crit.get("cases"):
+        print(f"  critical cases: {crit['cases']} aligned, {len(crit['new_failures'])} newly failing, "
+              f"{len(crit['fixed'])} fixed")
+        for row in crit["new_failures"]:
+            print(f"    NEW FAILURE {row['row_key']}: {', '.join(row['comparison_failed']) or 'error'}")
     a, b = c["metrics"]["base"], c["metrics"]["comparison"]
     for k in ("latency_mean_s", "latency_p95_s", "tokens_mean", "cost_mean_usd", "errors"):
         print(f"  {k:<28} {_metric(k, a[k]):>12} -> {_metric(k, b[k])}")
@@ -274,9 +291,16 @@ def cmd_datasets(args, cfg) -> int:
         return 2
     ds = Dataset(project, args.name, store)
     if args.action == "show":
-        rows = ds.records(args.version)
+        rows = ds.records(args.version, split=args.split, holdout=args.holdout)
         _print(rows, True)
-        print(f"# {len(rows)} records at version {ds.resolve_version(args.version) or ds.version}", file=sys.stderr)
+        print(f"# {len(rows)} records at version {ds.resolve_version(args.version) or ds.version}"
+              + (f", split {args.split}" if args.split else ""), file=sys.stderr)
+    elif args.action == "split":
+        parts = ds.splits(args.version, args.holdout)
+        for name in sorted(parts):
+            print(f"{name:<10} {len(parts[name])} records")
+        print(f"# holdout share {args.holdout} by record-id hash; set metadata.split on a record "
+              "to pin it. Tune on dev, confirm on holdout.", file=sys.stderr)
     elif args.action == "add-jsonl":
         ids = ds.load_jsonl(args.file)
         print(f"upserted {len(ids)} records; version {ds.version}")
@@ -338,6 +362,32 @@ def cmd_review(args, cfg) -> int:
     return 0
 
 
+def cmd_import_outputs(args, cfg) -> int:
+    from .baseline import import_outputs
+    specs = args.scorers or []
+    if not specs:
+        print("no scorers given (use --scorers, e.g. must_include no_pii max_words:120)",
+              file=sys.stderr)
+        return 2
+    project = _project(args, cfg)
+    ds = Dataset(project, args.dataset, get_store())
+    if ds.version is None:
+        print(f"dataset {args.dataset!r} is empty or does not exist in project {project!r}",
+              file=sys.stderr)
+        return 2
+    r = import_outputs(project, ds.view(split=args.split, version=args.version), args.file,
+                       scores=[online.parse_scorer_spec(x) for x in specs],
+                       experiment_name=args.name, source=args.source, quiet=True)
+    if args.json:
+        _print({"experiment": r.experiment, "summary": r.summary}, True)
+    else:
+        print(format_summary(r))
+        for note in r.experiment["metadata"].get("notes", []):
+            print(f"  note: {note}")
+        print(f"\nCompare a model run with it: cerebro compare {r.name} <experiment>")
+    return 0
+
+
 def cmd_proxy(args, cfg) -> int:
     from .proxy import run_forever
     ups = dict(u.split("=", 1) for u in (args.upstream or []))
@@ -365,6 +415,61 @@ def cmd_mcp(args, cfg) -> int:
 def cmd_demo(args, cfg) -> int:
     from . import demo
     return demo.run(Path(args.dir), serve=args.serve, port=args.port, force=args.force)
+
+
+def cmd_skills(args, cfg) -> int:
+    from . import skills as K
+    skills = K.load_all()
+    if args.action == "list":
+        if args.json:
+            _print([{**K.summary([s])[0], "digest": s["digest"], "problems": s["problems"]}
+                     for s in skills], True)
+        else:
+            for s in skills:
+                flag = f"  [INVALID: {'; '.join(s['problems'])}]" if s["problems"] else ""
+                print(f"{s['name']}{flag}\n    {s['description'][:150]}")
+        return 1 if any(s["problems"] for s in skills) else 0
+    if args.action == "show":
+        if not args.name:
+            print("usage: cerebro skills show NAME", file=sys.stderr)
+            return 2
+        sys.stdout.write(K.get(args.name)["raw"].decode("utf-8"))
+        return 0
+    if args.action == "index":
+        _print(K.discovery_index(skills, args.base), True)
+        return 0
+    res = K.export(args.out or "agent-skills", base=args.base)
+    print(json.dumps(res))
+    return 0
+
+
+def cmd_replay(args, cfg) -> int:
+    from . import replay as RP
+    if args.action == "export":
+        if not args.out:
+            print("usage: cerebro replay export --out FIXTURES.jsonl [--tool NAME ...]", file=sys.stderr)
+            return 2
+        names = dict(a.split("=", 1) for a in (args.arg_name or []))
+        fx = RP.fixtures_from_store(get_store(), _project(args, cfg), args.tool, args.source,
+                                    args.limit, names)
+        n = RP.write_fixtures(args.out, fx)
+        print(json.dumps({"fixtures": n, "tools": sorted({f["tool"] for f in fx}), "out": args.out,
+                          "review": "tool output can carry customer data; review before committing"}))
+        return 0 if n else 1
+    if not args.fixtures:
+        print("usage: cerebro replay serve FIXTURES.jsonl", file=sys.stderr)
+        return 2
+    RP.serve(RP.Replay(RP.load_fixtures(args.fixtures), args.misses))
+    return 0
+
+
+def cmd_watch(args, cfg) -> int:
+    from . import watch as W
+    try:
+        return W.run(get_store(), _project(args, cfg), cfg, args.window, args.strict, args.json)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -427,7 +532,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_score_logs)
 
     s = sub.add_parser("datasets", help="manage versioned datasets")
-    s.add_argument("action", choices=["list", "show", "add-jsonl", "export", "snapshot", "from-logs", "diff"])
+    s.add_argument("action", choices=["list", "show", "add-jsonl", "export", "snapshot", "from-logs", "diff", "split"])
     s.add_argument("name", nargs="?")
     s.add_argument("--project")
     s.add_argument("--file")
@@ -438,6 +543,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--where", help="for from-logs: SQL condition on spans, e.g. \"json_extract(scores,'$.no_pii') < 1\"")
     s.add_argument("--limit", type=int, default=200)
     s.add_argument("--use-output-as-expected", action="store_true")
+    s.add_argument("--split", choices=["dev", "holdout"], help="for show: only this split")
+    s.add_argument("--holdout", type=float, default=0.2, help="share of records held out (default 0.2)")
     s.set_defaults(fn=cmd_datasets)
 
     s = sub.add_parser("sql", help="read-only SQL over the store")
@@ -452,6 +559,19 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--reviewer", default=os.environ.get("USER") or os.environ.get("USERNAME"))
     s.add_argument("--only-failing", action="store_true")
     s.set_defaults(fn=cmd_review)
+
+    s = sub.add_parser("import-outputs",
+                       help="score recorded answers (a human baseline) as an experiment")
+    s.add_argument("file", help="JSONL, one answer per line: {id | input, output, latency_s?, cost_usd?}")
+    s.add_argument("--dataset", required=True, help="the dataset the answers belong to")
+    s.add_argument("--name", default="human-baseline", help="experiment name")
+    s.add_argument("--source", default="human", help="who produced the answers, for the report")
+    s.add_argument("--scorers", nargs="*", help="scorer specs, as for score-logs")
+    s.add_argument("--version", help="dataset version or snapshot name (default: latest)")
+    s.add_argument("--split", choices=["dev", "holdout"])
+    s.add_argument("--project")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_import_outputs)
 
     s = sub.add_parser("proxy", help="recording proxy for model APIs")
     s.add_argument("--project")
@@ -474,6 +594,35 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--force", action="store_true", help="overwrite demo files in an existing folder")
     s.set_defaults(fn=cmd_demo)
+
+    s = sub.add_parser("skills", help="list, show or publish the agent skills")
+    s.add_argument("action", choices=["list", "show", "index", "export"])
+    s.add_argument("name", nargs="?")
+    s.add_argument("--out", help="for export: folder to write (index.json + <name>/SKILL.md)")
+    s.add_argument("--base", default="/.well-known/agent-skills",
+                   help="URL path the SKILL.md files are served under")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_skills)
+
+    s = sub.add_parser("replay", help="replay recorded tool calls as a mock MCP server")
+    s.add_argument("action", choices=["export", "serve"])
+    s.add_argument("fixtures", nargs="?", help="for serve: fixtures JSONL")
+    s.add_argument("--project")
+    s.add_argument("--out", help="for export: fixtures JSONL to write")
+    s.add_argument("--tool", action="append", help="only this tool (repeatable)")
+    s.add_argument("--arg-name", action="append",
+                   help="tool=name: argument name for tools traced with one bare argument")
+    s.add_argument("--source", default="log", choices=["log", "experiment"])
+    s.add_argument("--limit", type=int, default=5000)
+    s.add_argument("--misses", help="for serve: append unanswered calls to this JSONL")
+    s.set_defaults(fn=cmd_replay)
+
+    s = sub.add_parser("watch", help="check live metrics against [watch]; exit 1 = rollback trigger")
+    s.add_argument("--project")
+    s.add_argument("--window", help="override [watch] window, e.g. 30m")
+    s.add_argument("--strict", action="store_true", help="unmeasured checks fail too")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_watch)
     return p
 
 
