@@ -20,11 +20,13 @@ Capture modes (``CEREBRO_CAPTURE`` or ``init(capture=...)``):
 
 from __future__ import annotations
 
+import atexit
 import contextvars
 import functools
 import inspect
 import json
 import os
+import sys
 import threading
 import time
 import urllib.request
@@ -58,27 +60,79 @@ class StoreSink(Sink):
 
 
 class HttpSink(Sink):
-    """Posts spans to ``cerebro serve`` (POST /v1/spans). Buffers and retries once."""
+    """Posts spans to ``cerebro serve`` (POST /v1/spans) from a background thread.
 
-    def __init__(self, url: str, batch: int = 20):
+    The traced app never waits on the collector and never sees its errors: a
+    span is queued and the call returns. If the collector is down or slow,
+    spans are retried once and then dropped, a warning is printed to stderr
+    once, and ``dropped`` counts what was lost. ``flush()`` waits (with a
+    timeout) for the queue to drain; it is also called at interpreter exit.
+    """
+
+    def __init__(self, url: str, batch: int = 20, max_queue: int = 10_000,
+                 timeout: float = 5.0):
         self.url = url.rstrip("/") + "/v1/spans"
         self.batch = batch
+        self.timeout = timeout
+        self.max_queue = max_queue
+        self.dropped = 0
+        self.last_error: str | None = None
+        self._warned = False
         self._buf: list[dict] = []
-        self._lock = threading.Lock()
+        self._pending = 0
+        self._cv = threading.Condition()
+        self._thread: threading.Thread | None = None
+        atexit.register(self.flush, 5.0)  # bounded: a dead collector must not hang exit
 
     def write(self, span: dict) -> None:
-        with self._lock:
-            self._buf.append(span)
-            if len(self._buf) < self.batch and span.get("parent_id") is not None:
+        with self._cv:
+            if self._pending + len(self._buf) >= self.max_queue:
+                self._drop(1, "queue full (collector too slow or down)")
                 return
-            pending, self._buf = self._buf, []
-        self._post(pending)
+            self._buf.append(span)
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name="cerebro-http-sink",
+                                                daemon=True)
+                self._thread.start()
+            self._cv.notify_all()
 
-    def flush(self) -> None:
-        with self._lock:
-            pending, self._buf = self._buf, []
-        if pending:
-            self._post(pending)
+    def flush(self, timeout: float = 15.0) -> None:
+        deadline = time.monotonic() + timeout
+        with self._cv:
+            self._cv.notify_all()
+            while self._buf or self._pending:
+                left = deadline - time.monotonic()
+                if left <= 0 or self._thread is None or not self._thread.is_alive():
+                    break
+                self._cv.wait(min(left, 0.2))
+
+    def _run(self) -> None:
+        while True:
+            with self._cv:
+                while not self._buf:
+                    self._cv.wait()
+                # Give a burst a moment to accumulate into one request.
+                if len(self._buf) < self.batch:
+                    self._cv.wait(0.05)
+                pending, self._buf = self._buf, []
+                self._pending = len(pending)
+            try:
+                self._post(pending)
+            except Exception as e:  # never let the collector reach the app
+                self._drop(len(pending), f"{type(e).__name__}: {e}")
+            finally:
+                with self._cv:
+                    self._pending = 0
+                    self._cv.notify_all()
+
+    def _drop(self, n: int, why: str) -> None:
+        self.dropped += n
+        self.last_error = why
+        if not self._warned:
+            self._warned = True
+            print(f"cerebrotrust: could not send spans to {self.url} ({why}); dropping them. "
+                  "The traced app is not affected. Further drops are counted in "
+                  "HttpSink.dropped, not printed.", file=sys.stderr)
 
     def _post(self, spans: list[dict]) -> None:
         body = json.dumps({"spans": spans}, default=str).encode()
@@ -86,11 +140,12 @@ class HttpSink(Sink):
                                      headers={"content-type": "application/json"})
         for attempt in range(2):
             try:
-                urllib.request.urlopen(req, timeout=10).read()
+                urllib.request.urlopen(req, timeout=self.timeout).read()
                 return
             except OSError:
                 if attempt == 1:
                     raise
+                time.sleep(0.2)
 
 
 @dataclass
@@ -149,6 +204,24 @@ def flush() -> None:
 
 def current_project() -> str:
     return _config.project
+
+
+_internal_errors = {"count": 0, "last": None}
+
+
+def _internal_error(what: str, e: BaseException) -> None:
+    """Tracing failed. Count it, warn once, and let the traced app carry on."""
+    _internal_errors["count"] += 1
+    _internal_errors["last"] = f"{what}: {type(e).__name__}: {e}"
+    if _internal_errors["count"] == 1:
+        print(f"cerebrotrust: tracing error while {what} ({type(e).__name__}: {e}); the span "
+              "was dropped and the app was not affected. Later errors are counted in "
+              "cerebrotrust.tracing.internal_errors().", file=sys.stderr)
+
+
+def internal_errors() -> dict:
+    """How many spans tracing failed to record in this process, and the last reason."""
+    return dict(_internal_errors)
 
 
 # ---------------------------------------------------------------- capturing
@@ -263,13 +336,20 @@ class Span:
                 # Ended in a different context than it started (threads); fine.
                 _current_span.set(None)
             self._token = None
-        record = self.to_record()
+        try:
+            record = self.to_record()
+        except Exception as e:  # a redact hook or odd value must not break the app
+            _internal_error("building the span record", e)
+            return
         for fn in list(_listeners):
             try:
                 fn(record)
             except Exception:  # listeners must never break the traced app
                 pass
-        _sink().write(record)
+        try:
+            _sink().write(record)
+        except Exception as e:  # nor may a full disk, a locked db or a bad value
+            _internal_error("storing a span", e)
 
 
 def current_span() -> Span | None:
@@ -300,7 +380,10 @@ def start_span(name: str, span_type: str = "function", input: Any = None,
     if set_current:
         span._token = _current_span.set(span)
     if _config.sink is None:
-        _sink()
+        try:
+            _sink()
+        except Exception as e:  # e.g. the store directory is not writable
+            _internal_error("opening the trace store", e)
     return span
 
 

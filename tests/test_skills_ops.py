@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -115,6 +116,17 @@ class SkillTests(Base):
         body = urllib.request.urlopen(base + f"/{entry['name']}/SKILL.md").read()
         import hashlib
         self.assertEqual("sha256:" + hashlib.sha256(body).hexdigest(), entry["digest"])
+        # Skills are public: another origin may read them, but not the store's API.
+        cross = {"origin": "https://elsewhere.example"}
+        r = urllib.request.urlopen(urllib.request.Request(base + "/index.json", headers=cross))
+        self.assertEqual(r.status, 200)
+        api = base.replace("/.well-known/agent-skills", "/api/projects")
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(urllib.request.Request(api, headers=cross))
+        self.assertEqual(err.exception.code, 403)
+        with self.assertRaises(urllib.error.HTTPError) as err:
+            urllib.request.urlopen(base + "/no-such-skill/SKILL.md")
+        self.assertEqual(err.exception.code, 404)
         srv.shutdown()
 
 

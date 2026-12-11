@@ -56,51 +56,156 @@ def _parse_sse(raw: bytes) -> list[dict]:
     return events
 
 
+def _new_info(model: Any) -> dict:
+    return {"model": model, "text": None, "prompt_tokens": None, "completion_tokens": None,
+            "stop": None, "tool_calls": [], "cache_read_tokens": None,
+            "cache_write_tokens": None}
+
+
+def _json_or_raw(text: str) -> Any:
+    try:
+        return json.loads(text) if text else {}
+    except ValueError:
+        return text
+
+
+def _anthropic_usage(out: dict, u: dict) -> None:
+    if u.get("input_tokens") is not None:
+        out["prompt_tokens"] = u["input_tokens"]
+    if u.get("output_tokens") is not None:
+        out["completion_tokens"] = u["output_tokens"]
+    if u.get("cache_read_input_tokens") is not None:
+        out["cache_read_tokens"] = u["cache_read_input_tokens"]
+    if u.get("cache_creation_input_tokens") is not None:
+        out["cache_write_tokens"] = u["cache_creation_input_tokens"]
+
+
+def accumulate_events(events: list[dict], model: Any = None) -> dict:
+    """Fold streamed events (Anthropic or OpenAI-compatible shape) into one result.
+
+    Collects text, tool calls (name and arguments, rebuilt from their partial
+    JSON deltas), stop reason and token usage. Usage stays ``None`` when the
+    stream carried none (an OpenAI stream without ``stream_options``
+    ``include_usage``): unknown, not zero.
+    """
+    out = _new_info(model)
+    text: list[str] = []
+    blocks: dict[int, dict] = {}   # Anthropic content blocks by index
+    oa_tools: dict[int, dict] = {}  # OpenAI tool calls by index
+    for ev in events:
+        t = ev.get("type")
+        if t == "message_start":  # Anthropic
+            msg = ev.get("message") or {}
+            out["model"] = msg.get("model") or out["model"]
+            _anthropic_usage(out, msg.get("usage") or {})
+        elif t == "content_block_start":
+            cb = ev.get("content_block") or {}
+            blocks[ev.get("index", len(blocks))] = {"type": cb.get("type"), "id": cb.get("id"),
+                                                    "name": cb.get("name"), "json": [],
+                                                    "input": cb.get("input")}
+            if cb.get("type") == "text" and cb.get("text"):
+                text.append(cb["text"])
+        elif t == "content_block_delta":
+            d = ev.get("delta") or {}
+            if d.get("type") in (None, "text_delta"):
+                text.append(d.get("text") or "")
+            elif d.get("type") == "input_json_delta":
+                blocks.setdefault(ev.get("index", -1), {"type": "tool_use", "json": []})[
+                    "json"].append(d.get("partial_json") or "")
+        elif t == "message_delta":
+            _anthropic_usage(out, ev.get("usage") or {})
+            out["stop"] = (ev.get("delta") or {}).get("stop_reason") or out["stop"]
+        elif "choices" in ev or "usage" in ev:  # OpenAI-compatible
+            out["model"] = ev.get("model") or out["model"]
+            for ch in ev.get("choices") or []:
+                d = ch.get("delta") or {}
+                text.append(d.get("content") or "")
+                for tc in d.get("tool_calls") or []:
+                    slot = oa_tools.setdefault(tc.get("index", len(oa_tools)),
+                                               {"id": None, "name": None, "args": []})
+                    slot["id"] = tc.get("id") or slot["id"]
+                    fn = tc.get("function") or {}
+                    slot["name"] = fn.get("name") or slot["name"]
+                    slot["args"].append(fn.get("arguments") or "")
+                out["stop"] = ch.get("finish_reason") or out["stop"]
+            if ev.get("usage"):
+                out["prompt_tokens"] = ev["usage"].get("prompt_tokens")
+                out["completion_tokens"] = ev["usage"].get("completion_tokens")
+    for i in sorted(blocks):
+        bl = blocks[i]
+        if bl.get("type") in ("tool_use", "server_tool_use"):
+            raw = "".join(bl["json"])
+            out["tool_calls"].append({"id": bl.get("id"), "name": bl.get("name"),
+                                      "input": _json_or_raw(raw) if raw else (bl.get("input") or {})})
+    for i in sorted(oa_tools):
+        tc = oa_tools[i]
+        out["tool_calls"].append({"id": tc["id"], "name": tc["name"],
+                                  "input": _json_or_raw("".join(tc["args"]))})
+    out["text"] = "".join(text)
+    return out
+
+
+def from_response(data: dict, model: Any = None) -> dict:
+    """Read a complete (non-streamed) response body, either API shape."""
+    out = _new_info(model)
+    if isinstance(data.get("content"), list):  # Anthropic
+        out["text"] = "".join(b.get("text", "") for b in data["content"]
+                              if isinstance(b, dict) and b.get("type") == "text")
+        out["tool_calls"] = [{"id": b.get("id"), "name": b.get("name"), "input": b.get("input")}
+                             for b in data["content"] if isinstance(b, dict)
+                             and b.get("type") in ("tool_use", "server_tool_use")]
+        _anthropic_usage(out, data.get("usage") or {})
+        out["stop"] = data.get("stop_reason")
+    elif "choices" in data:  # OpenAI-compatible
+        ch = data["choices"][0] if data["choices"] else {}
+        msg = ch.get("message") or {}
+        out["text"] = msg.get("content")
+        out["tool_calls"] = [{"id": tc.get("id"), "name": (tc.get("function") or {}).get("name"),
+                              "input": _json_or_raw((tc.get("function") or {}).get("arguments") or "")}
+                             for tc in msg.get("tool_calls") or []]
+        u = data.get("usage") or {}
+        out["prompt_tokens"], out["completion_tokens"] = u.get("prompt_tokens"), u.get("completion_tokens")
+        out["stop"] = ch.get("finish_reason")
+    out["model"] = data.get("model") or out["model"]
+    return out
+
+
 def extract(route: str, request: dict, body: bytes, streamed: bool) -> dict:
-    """Pull model, output text and token usage out of a response (either API shape)."""
-    out: dict[str, Any] = {"model": request.get("model"), "text": None,
-                           "prompt_tokens": None, "completion_tokens": None, "stop": None}
+    """Pull model, output text, tool calls and token usage out of a response."""
     try:
         if streamed:
-            events = _parse_sse(body)
-            text = []
-            for ev in events:
-                t = ev.get("type")
-                if t == "message_start":  # Anthropic
-                    u = (ev.get("message") or {}).get("usage") or {}
-                    out["prompt_tokens"] = u.get("input_tokens")
-                    out["model"] = (ev.get("message") or {}).get("model") or out["model"]
-                elif t == "content_block_delta":
-                    text.append((ev.get("delta") or {}).get("text") or "")
-                elif t == "message_delta":
-                    u = ev.get("usage") or {}
-                    out["completion_tokens"] = u.get("output_tokens", out["completion_tokens"])
-                    out["stop"] = (ev.get("delta") or {}).get("stop_reason")
-                elif "choices" in ev:  # OpenAI-compatible
-                    for ch in ev.get("choices") or []:
-                        text.append(((ch.get("delta") or {}).get("content")) or "")
-                        out["stop"] = ch.get("finish_reason") or out["stop"]
-                    if ev.get("usage"):
-                        out["prompt_tokens"] = ev["usage"].get("prompt_tokens")
-                        out["completion_tokens"] = ev["usage"].get("completion_tokens")
-            out["text"] = "".join(text)
-        else:
-            data = json.loads(body or b"{}")
-            if "content" in data and isinstance(data["content"], list):  # Anthropic
-                out["text"] = "".join(b.get("text", "") for b in data["content"] if b.get("type") == "text")
-                u = data.get("usage") or {}
-                out["prompt_tokens"], out["completion_tokens"] = u.get("input_tokens"), u.get("output_tokens")
-                out["stop"] = data.get("stop_reason")
-            elif "choices" in data:  # OpenAI-compatible
-                ch = data["choices"][0] if data["choices"] else {}
-                out["text"] = (ch.get("message") or {}).get("content")
-                u = data.get("usage") or {}
-                out["prompt_tokens"], out["completion_tokens"] = u.get("prompt_tokens"), u.get("completion_tokens")
-                out["stop"] = ch.get("finish_reason")
-            out["model"] = data.get("model") or out["model"]
-    except (ValueError, KeyError, IndexError, TypeError):
+            return accumulate_events(_parse_sse(body), request.get("model"))
+        data = json.loads(body or b"{}")
+        if isinstance(data, dict):
+            return from_response(data, request.get("model"))
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         pass
-    return out
+    return _new_info(request.get("model"))
+
+
+def span_output(info: dict) -> Any:
+    """What an llm span stores as output: the text, or text plus tool calls.
+
+    A turn that only calls tools has no text; storing ``""`` would hide it, so
+    tool calls are kept next to the text.
+    """
+    if info.get("tool_calls"):
+        return {"text": info.get("text") or "", "tool_calls": info["tool_calls"]}
+    return info.get("text")
+
+
+def log_info(span: Any, info: dict, price_key: Any, **extra: Any) -> None:
+    """Record an extracted response on an llm span (output, model, usage, cost)."""
+    span.log(output=span_output(info),
+             metadata={"model": info["model"], "stop_reason": info["stop"],
+                       **({"tool_calls": len(info["tool_calls"])} if info.get("tool_calls") else {})})
+    if info.get("tool_calls"):
+        span.log(tags=["tool_use"])
+    span.log_llm_usage(price_key, info["prompt_tokens"], info["completion_tokens"],
+                       cache_read_tokens=info.get("cache_read_tokens"),
+                       cache_write_tokens=info.get("cache_write_tokens"), **extra)
+    if info["prompt_tokens"] is None or info["completion_tokens"] is None:
+        span.log(metadata={"usage_missing": True})
 
 
 def make_handler(upstreams: dict[str, str], project: str):
@@ -176,11 +281,10 @@ def make_handler(upstreams: dict[str, str], project: str):
                     self.end_headers()
                     self.wfile.write(data)
                 info = extract(route, req_json, bytes(captured), streamed)
-                span.log(output=info["text"], metadata={"model": info["model"], "status": status,
-                                                         "streamed": streamed, "stop_reason": info["stop"]})
-                price_key = f"local:{info['model']}" if route in ("local", "ollama") else info["model"]
-                span.log_llm_usage(price_key, info["prompt_tokens"], info["completion_tokens"],
-                                   time_to_first_byte_s=round(ttfb, 6) if ttfb else None)
+                span.log(metadata={"status": status, "streamed": streamed})
+                price_key = f"local:{info['model']}" if route in ("local", "ollama") and info["model"] else info["model"]
+                log_info(span, info, price_key,
+                         time_to_first_byte_s=round(ttfb, 6) if ttfb else None)
                 if status >= 400:
                     span.log(error=f"HTTP {status}: {bytes(captured)[:300].decode('utf-8', 'replace')}")
             except (OSError, http.client.HTTPException) as e:

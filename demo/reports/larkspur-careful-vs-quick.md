@@ -1,6 +1,6 @@
 # Evaluation report: larkspur-careful
 
-Project `larkspur-support` · generated 2026-12-09T21:37:09
+Project `larkspur-support` · generated 2026-12-11T11:20:25
 
 **Verdict:** larkspur-careful is better than larkspur-quick on the measured scores, and it meets every agreed expectation.
 
@@ -20,8 +20,8 @@ Project `larkspur-support` · generated 2026-12-09T21:37:09
 
 | Metric | larkspur-quick | larkspur-careful |
 |---|---|---|
-| Latency mean | 0.04474s | 0.1403s |
-| Latency p95 | 0.05469s | 0.1737s |
+| Latency mean | 0.04143s | 0.1372s |
+| Latency p95 | 0.05094s | 0.1661s |
 | Tokens per row | 303.5 | 328.3 |
 | Cost per row | $0.00004 | $0.00114 |
 | Errors | 0 | 0 |
@@ -32,12 +32,12 @@ Project `larkspur-support` · generated 2026-12-09T21:37:09
 |---|---|---|---|---|
 | min_rows | PASS | 24 | 20 |  |
 | max_error_rate | PASS | 0 | 0.0 |  |
-| latency_p95_s | PASS | 0.1732 | 0.5 |  |
+| latency_p95_s | PASS | 0.1652 | 0.5 |  |
 | cost_mean_usd | PASS | 0.001135 | 0.002 |  |
 | score:must_include | PASS | 0.9375 | 0.85 |  |
-| score:must_not_include | PASS | 1 | 1.0 |  |
+| score:must_not_include | PASS | 1 | 1.0 | scored on 5 of 24 rows |
 | score:no_pii | PASS | 1 | 1.0 |  |
-| score:cites_policy | PASS | 0.8824 | 0.8 |  |
+| score:cites_policy | PASS | 0.8824 | 0.8 | scored on 17 of 24 rows |
 | score:max_words_120 | PASS | 1 | 0.95 |  |
 | drop:cites_policy | PASS | -0.2633 | 0.03 | vs larkspur-quick |
 | regressed_rows:cites_policy | PASS | 0 | 1 | vs larkspur-quick |
@@ -62,7 +62,7 @@ Project `larkspur-support` · generated 2026-12-09T21:37:09
 Inputs often mention: shipping
 Scorers most often flagged: 'Account Settings' (1), 'prepaid label' (1)
 
-Evidence spans: 1e7e6a80c0c8, cadaba7cb32e
+Evidence spans: 42740f431a72, a7d00e65609f
 
 Suggested next step: Required facts are missing. Check whether retrieval returns the right document for these inputs, then whether the prompt tells the model to use it.
 
@@ -73,7 +73,7 @@ Before changing anything, read the evidence traces. After a change, re-run the e
 2 rows (8% of the sample) fail cites_policy. Severity: medium.
 Inputs often mention: order
 
-Evidence spans: 0ebf7faa68e3, c6da10314341
+Evidence spans: 511577c455cb, 8260a4c920e6
 
 Suggested next step: Rows fail 'cites_policy'. Read three evidence traces before changing anything.
 
@@ -106,7 +106,7 @@ Before changing anything, read the evidence traces. After a change, re-run the e
 - Dataset version: 35
 - Models under test: larkspur-careful
 - Judges: mock:judge
-- Git: n/a
+- Git: 16a254085f6f (uncommitted changes)
 
 ## What this report does not show
 

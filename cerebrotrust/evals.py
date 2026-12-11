@@ -22,6 +22,8 @@ something else (for example only the user's question).
 
 from __future__ import annotations
 
+import asyncio
+import concurrent.futures
 import contextvars
 import inspect
 import math
@@ -93,7 +95,7 @@ class _TraceMeter:
     def __init__(self, trace_id: str):
         self.trace_id = trace_id
         self.totals = {"llm_calls": 0, "prompt_tokens": 0, "completion_tokens": 0,
-                       "cost_usd": 0.0, "cost_known": True}
+                       "cost_usd": 0.0, "cost_known": True, "tokens_known": True}
         self.active = True
         self._lock = threading.Lock()
 
@@ -105,6 +107,13 @@ class _TraceMeter:
         m = record.get("metrics") or {}
         with self._lock:
             self.totals["llm_calls"] += 1
+            if record.get("error") and m.get("prompt_tokens") is None:
+                # A failed attempt (HTTP 429/5xx, connection error) returns no
+                # usage and is not billed; it must not make the row's usage unknown.
+                self.totals["failed_calls"] = self.totals.get("failed_calls", 0) + 1
+                return
+            if m.get("prompt_tokens") is None or m.get("completion_tokens") is None:
+                self.totals["tokens_known"] = False
             self.totals["prompt_tokens"] += m.get("prompt_tokens") or 0
             self.totals["completion_tokens"] += m.get("completion_tokens") or 0
             if m.get("cost_usd") is None:
@@ -113,18 +122,100 @@ class _TraceMeter:
                 self.totals["cost_usd"] += m["cost_usd"]
 
 
-def _call_task(task: Callable, input: Any, metadata: dict) -> Any:
+class _AsyncRunner:
+    """One event loop, on its own thread, that runs every async task of an Eval.
+
+    An async task (``async def task(input)``, or a sync callable that returns
+    a coroutine) is awaited here instead of being scored as a coroutine object.
+    Using one loop for the whole run lets an async client (``AsyncAnthropic``,
+    ``httpx.AsyncClient``) be shared by all rows. Each row's coroutine runs in
+    a copy of the calling thread's context, so its spans nest under the row.
+    """
+
+    def __init__(self) -> None:
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+
+    def _ensure(self) -> asyncio.AbstractEventLoop:
+        with self._lock:
+            if self._loop is None:
+                loop = asyncio.new_event_loop()
+                self._thread = threading.Thread(target=loop.run_forever, name="cerebro-eval-loop",
+                                                daemon=True)
+                self._thread.start()
+                self._loop = loop
+            return self._loop
+
+    def run(self, awaitable: Any) -> Any:
+        loop = self._ensure()
+        coro = awaitable if inspect.iscoroutine(awaitable) else _await(awaitable)
+        ctx = contextvars.copy_context()
+        result: concurrent.futures.Future = concurrent.futures.Future()
+
+        def start() -> None:
+            try:
+                task = loop.create_task(coro, context=ctx)
+            except BaseException as e:  # pragma: no cover - loop shutting down
+                result.set_exception(e)
+                return
+
+            def done(t: asyncio.Task) -> None:
+                if t.cancelled():
+                    result.set_exception(asyncio.CancelledError("async task was cancelled"))
+                elif t.exception() is not None:
+                    result.set_exception(t.exception())
+                else:
+                    result.set_result(t.result())
+            task.add_done_callback(done)
+
+        loop.call_soon_threadsafe(start)
+        return result.result()
+
+    def close(self) -> None:
+        with self._lock:
+            loop, self._loop = self._loop, None
+        if loop is None:
+            return
+        loop.call_soon_threadsafe(loop.stop)
+        if self._thread is not None:
+            self._thread.join(timeout=10)
+        if not loop.is_running():
+            loop.close()
+
+
+async def _await(awaitable: Any) -> Any:
+    return await awaitable
+
+
+class TaskOutputError(TypeError):
+    """The task returned something that is not an answer (e.g. a generator)."""
+
+
+def _call_task(task: Callable, input: Any, metadata: dict,
+               runner: _AsyncRunner | None = None) -> Any:
     try:
         params = inspect.signature(task).parameters
     except (TypeError, ValueError):
-        return task(input)
-    if "metadata" in params:
-        return task(input, metadata=metadata)
-    return task(input)
+        params = {}
+    out = task(input, metadata=metadata) if "metadata" in params else task(input)
+    if inspect.isawaitable(out):
+        if runner is None:
+            out = asyncio.run(_await(out))
+        else:
+            out = runner.run(out)
+    if inspect.isgenerator(out) or inspect.isasyncgen(out):
+        if inspect.isgenerator(out):
+            out.close()
+        raise TaskOutputError(
+            f"task returned a {type(out).__name__}, not an answer; scoring it would score its "
+            "repr. Consume the stream inside the task and return the text.")
+    return out
 
 
 def _run_row(experiment: dict, record: dict, trial: int, task: Callable,
-             scores: list[Callable], key: Callable[[dict], str] | None) -> dict:
+             scores: list[Callable], key: Callable[[dict], str] | None,
+             runner: _AsyncRunner | None = None) -> dict:
     row_key = key(record) if key else (record.get("id") or stable_key(record.get("input")))
     metadata = dict(record.get("metadata") or {})
     with tracing.experiment_context(experiment):
@@ -137,7 +228,7 @@ def _run_row(experiment: dict, record: dict, trial: int, task: Callable,
             output, error = None, None
             try:
                 with tracing.start_span("task", "task", input=record.get("input")) as task_span:
-                    output = _call_task(task, record.get("input"), metadata)
+                    output = _call_task(task, record.get("input"), metadata, runner)
                     task_span.log(output=output)
             except Exception as e:  # the row failed; record it and keep going
                 error = f"{type(e).__name__}: {e}"
@@ -145,13 +236,18 @@ def _run_row(experiment: dict, record: dict, trial: int, task: Callable,
                 meter.active = False
                 tracing.remove_listener(meter)
             totals = meter.totals
+            # Unknown is not zero: a row with no traced model call, or with a
+            # call whose usage or price is missing, has unknown tokens/cost.
+            measured = totals["llm_calls"] > 0
+            tokens_ok = measured and totals["tokens_known"]
             task_metrics = {
                 "latency_s": round((task_span.end_ts or 0) - task_span.start_ts, 6),
                 "llm_calls": totals["llm_calls"],
-                "prompt_tokens": totals["prompt_tokens"],
-                "completion_tokens": totals["completion_tokens"],
-                "tokens": totals["prompt_tokens"] + totals["completion_tokens"],
-                "cost_usd": round(totals["cost_usd"], 8) if totals["cost_known"] else None,
+                "prompt_tokens": totals["prompt_tokens"] if tokens_ok else None,
+                "completion_tokens": totals["completion_tokens"] if tokens_ok else None,
+                "tokens": (totals["prompt_tokens"] + totals["completion_tokens"]) if tokens_ok else None,
+                "cost_usd": (round(totals["cost_usd"], 8)
+                             if measured and totals["cost_known"] and tokens_ok else None),
             }
             root.log(output=output, metrics=task_metrics)
             score_records: list[Score] = []
@@ -182,21 +278,45 @@ def summarize_rows(rows: list[dict]) -> dict:
         scores[n] = {"mean": _mean(vals), "n": len(vals),
                      "pass_rate": (sum(1 for v in vals if v >= 0.999) / len(vals)) if vals else None}
     lat = [r["metrics"]["latency_s"] for r in rows if r["metrics"].get("latency_s") is not None]
-    costs = [r["metrics"].get("cost_usd") for r in rows]
-    known = [c for c in costs if c is not None]
+    usage = usage_totals([r["metrics"] for r in rows])
+    errors = sum(1 for r in rows if r["error"])
     return {
         "rows": len(rows),
-        "errors": sum(1 for r in rows if r["error"]),
-        "error_rate": (sum(1 for r in rows if r["error"]) / len(rows)) if rows else 0.0,
+        "errors": errors,
+        "error_rate": (errors / len(rows)) if rows else 0.0,
+        "scored_rows": len(rows) - errors,
+        "rows_without_model_calls": usage["rows_without_calls"],
         "scores": scores,
         "metrics": {
             "latency_mean_s": _mean(lat), "latency_p50_s": _percentile(lat, 0.5),
             "latency_p95_s": _percentile(lat, 0.95),
-            "tokens_total": sum(r["metrics"].get("tokens") or 0 for r in rows),
-            "llm_calls_total": sum(r["metrics"].get("llm_calls") or 0 for r in rows),
-            "cost_total_usd": round(sum(known), 6) if known and len(known) == len(costs) else None,
-            "cost_mean_usd": (sum(known) / len(known)) if known and len(known) == len(costs) else None,
+            "tokens_total": usage["tokens_total"],
+            "llm_calls_total": usage["llm_calls_total"],
+            "cost_total_usd": usage["cost_total_usd"],
+            "cost_mean_usd": usage["cost_mean_usd"],
         },
+    }
+
+
+def usage_totals(metrics: list[dict]) -> dict:
+    """Tokens and cost over rows, keeping unknown apart from zero.
+
+    Rows that made no traced model call (a task that failed before calling
+    one) add nothing. If no row made a traced call, or any call lacks token
+    usage or a price, the total is ``None``: unknown, not $0.
+    """
+    called = [m for m in metrics if (m.get("llm_calls") or 0) > 0]
+    tokens = [m.get("tokens") for m in called]
+    costs = [m.get("cost_usd") for m in called]
+    tok_ok = bool(called) and all(t is not None for t in tokens)
+    cost_ok = bool(called) and all(c is not None for c in costs)
+    return {
+        "rows_without_calls": len(metrics) - len(called),
+        "llm_calls_total": sum(m.get("llm_calls") or 0 for m in metrics),
+        "tokens_total": sum(tokens) if tok_ok else None,
+        "tokens_mean": (sum(tokens) / len(tokens)) if tok_ok else None,
+        "cost_total_usd": round(sum(costs), 6) if cost_ok else None,
+        "cost_mean_usd": (sum(costs) / len(costs)) if cost_ok else None,
     }
 
 
@@ -237,17 +357,21 @@ def Eval(project: str, data: Any, task: Callable, scores: list[Callable] | None 
 
     jobs = [(r, t) for r in records for t in range(trials)]
     rows: list[dict] = []
+    runner = _AsyncRunner()
 
     def run(job: tuple[dict, int]) -> dict:
         record, trial = job
-        return _run_row(exp, record, trial, task, scores or [], key)
+        return _run_row(exp, record, trial, task, scores or [], key, runner)
 
-    if max_concurrency <= 1:
-        rows = [run(j) for j in jobs]
-    else:
-        with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
-            futures = [pool.submit(contextvars.copy_context().run, run, j) for j in jobs]
-            rows = [f.result() for f in futures]
+    try:
+        if max_concurrency <= 1:
+            rows = [run(j) for j in jobs]
+        else:
+            with ThreadPoolExecutor(max_workers=max_concurrency) as pool:
+                futures = [pool.submit(contextvars.copy_context().run, run, j) for j in jobs]
+                rows = [f.result() for f in futures]
+    finally:
+        runner.close()
     tracing.flush()
 
     summary = summarize_rows(rows)
@@ -282,6 +406,14 @@ def bootstrap_ci(deltas: list[float], iterations: int = 2000, seed: int = 7) -> 
     n = len(deltas)
     means = sorted(statistics.fmean(rng.choices(deltas, k=n)) for _ in range(iterations))
     return (means[int(0.025 * iterations)], means[int(0.975 * iterations) - 1])
+
+
+def _row_usage(m: dict) -> dict:
+    """Row metrics as stored. Older runs stored a known-looking 0 tokens and
+    $0 for rows with no traced model call; read those as unknown."""
+    if "llm_calls" in m and not m.get("llm_calls"):
+        return {**m, "tokens": None, "cost_usd": None}
+    return m
 
 
 def _row_mean(spans: list[dict], score: str) -> float | None:
@@ -340,10 +472,10 @@ def compare(store: Store, base_ref: str, comp_ref: str) -> dict:
         spans = [s for k in keys for s in rows[k]]
         lat = [(s.get("metrics") or {}).get("latency_s") for s in spans]
         lat = [v for v in lat if v is not None]
-        cost = [(s.get("metrics") or {}).get("cost_usd") for s in spans]
+        usage = usage_totals([_row_usage(s.get("metrics") or {}) for s in spans])
         return {"latency_mean_s": _mean(lat), "latency_p95_s": _percentile(lat, 0.95),
-                "tokens_mean": _mean((s.get("metrics") or {}).get("tokens") for s in spans),
-                "cost_mean_usd": _mean(cost) if all(c is not None for c in cost) and cost else None,
+                "tokens_mean": usage["tokens_mean"], "cost_mean_usd": usage["cost_mean_usd"],
+                "rows_without_model_calls": usage["rows_without_calls"],
                 "errors": sum(1 for s in spans if s.get("error"))}
 
     ma, mb = metric_block(a), metric_block(b)
@@ -377,6 +509,12 @@ def _fmt(v: Any, pct: bool = False) -> str:
 def format_summary(result: ExperimentResult) -> str:
     s = result.summary
     lines = [f"\nExperiment {result.name}  ({s['rows']} rows, {s['errors']} errors)"]
+    if s["errors"]:
+        lines.append(f"  WARNING: {s['errors']} of {s['rows']} rows raised an error and were not "
+                     f"scored; score means below cover only {s['rows'] - s['errors']} rows.")
+    if s.get("rows_without_model_calls") == s["rows"] and s["rows"]:
+        lines.append("  WARNING: no model call was traced in any row, so tokens and cost are "
+                     "unknown. If the task calls a model, that call is not instrumented.")
     comp = result.comparison
     if comp:
         lines.append(f"  compared with {comp['base']['name']}: {comp['grade'].upper()}")
@@ -390,5 +528,5 @@ def format_summary(result: ExperimentResult) -> str:
         lines.append(line)
     m = s["metrics"]
     lines.append(f"  latency mean {_fmt(m['latency_mean_s'])}s  p95 {_fmt(m['latency_p95_s'])}s  "
-                 f"tokens {m['tokens_total']}  cost {('$' + format(m['cost_total_usd'], '.4f')) if m['cost_total_usd'] is not None else 'unknown'}")
+                 f"tokens {m['tokens_total'] if m['tokens_total'] is not None else 'unknown'}  cost {('$' + format(m['cost_total_usd'], '.4f')) if m['cost_total_usd'] is not None else 'unknown'}")
     return "\n".join(lines)

@@ -32,7 +32,7 @@ Write down: language, how the endpoint is configured, streaming or not, where a
 | Python app, owner agrees to a 2-line change | **C. SDK wrapper**: `client = ct.wrap_anthropic(anthropic.Anthropic())` | 2 lines |
 | Need step-level spans (retrieval, tools) in the app itself | **D. Decorators**: `@ct.traced(span_type="tool")` on functions, `with ct.start_span(...)` on blocks | small, removable |
 | JS/TS or another language with a collector | `sdk-js/cerebrotrust.mjs` or POST `{"spans":[...]}` to `cerebro serve` at `/v1/spans` | small |
-| App already logs prompts and responses | **E. Import logs**: map each log line to a span and POST it to `/v1/spans` | none |
+| App already logs prompts and responses | **E. Import logs**: map each log line to a span and POST it to `/v1/spans` with `content-type: application/json` | none |
 
 A and B can be combined: the proxy records model calls, decorators add the steps.
 Pick one recorder per client (proxy, patch or wrapper), or calls are counted twice.
@@ -55,6 +55,6 @@ Ask what data may be stored where. Then set it explicitly:
 
 ## 5. Report what you did
 
-Tell the owner: which approach, what is recorded, what is not (streams: request and timing only unless proxied; content if `sizes`), where the data lives, and how to turn it off (unset the base URL, remove the wrapper module).
+Tell the owner: which approach, what is recorded, what is not (content if `sizes`; token usage of OpenAI-compatible streams unless the app sets `stream_options.include_usage`; HTTP clients other than urllib/httpx/httpx2 unless proxied), where the data lives, and how to turn it off (unset the base URL, remove the wrapper module).
 
 Worked example: `demo/larkspur_assistant/` (the untouched app), `demo/larkspur_assistant/instrumented.py` (approach B), and steps 2-3 of `demo/run_demo.py` (approach A).
