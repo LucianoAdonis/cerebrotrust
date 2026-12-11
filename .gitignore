@@ -11,3 +11,4 @@ dist/
 /reports/
 node_modules/
 .env
+demo/reports/gate-comment.md

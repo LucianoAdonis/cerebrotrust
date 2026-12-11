@@ -179,7 +179,10 @@ def verdict(r: dict) -> str:
         lead = (f"{s['errors']} of {s.get('rows')} rows failed with an error and were not scored, "
                 "so the scores below describe only the rows that ran. ")
     body = (", and ".join(parts) + ".") if parts else "No baseline or expectations to judge against."
-    return lead + body[0].upper() + body[1:] if lead else body
+    # names are identifiers and keep their case; only a sentence that opens with "it" is capitalized
+    if body.startswith("it "):
+        body = "It" + body[2:]
+    return lead + body
 
 
 # ---------------------------------------------------------------- markdown
@@ -447,3 +450,66 @@ def _html_critical(r: dict) -> list[str]:
                      f"<td>{f['trial']}</td></tr>")
         h.append("</table>")
     return h
+
+
+# ------------------------------------------------------------ PR comment
+GATE_MARKER = "<!-- cerebrotrust-gate:{name} -->"
+
+
+def to_gate_comment(r: dict, checks: list[dict], passed: bool, strict: bool = False) -> str:
+    """A short Markdown summary of a gate run, for a pull-request comment or a CI job summary.
+
+    It starts with a hidden marker naming the experiment, so CI can find its
+    own earlier comment and update it instead of adding one per push. It
+    leads with what failed, keeps every check one click away, and keeps the
+    report's "does not show" list, because a green tick hides gaps best.
+    """
+    exp = r["experiment"]
+    head = "PASS" if passed else "FAIL"
+    mode = " (strict: unmeasured checks fail)" if strict else ""
+    out = [GATE_MARKER.format(name=exp["name"]),
+           f"### Cerebrotrust gate: `{exp['name']}` {head}{mode}", "",
+           f"**Verdict:** {verdict(r)}", ""]
+    bad = [c for c in checks if c["status"] == "fail" or (strict and c["status"] == "unmeasured")]
+    if bad:
+        out += ["| Check | Status | Measured | Limit | Note |", "|---|---|---|---|---|"]
+        out += [_check_row(c) for c in bad]
+        out.append("")
+    crit = r["critical"]
+    if crit["cases"]:
+        line = f"**Critical cases:** {len(crit['failing'])} of {crit['cases']} fail"
+        if r["comparison"]:
+            line += (f"; against `{r['comparison']['base']['name']}`, "
+                     f"{len(crit['new_failures'])} newly failing, {len(crit['fixed'])} fixed")
+        out += [line + ".", ""]
+        for f in crit["failing"][:5]:
+            # trace text in a code span: no rendering, no @mentions from the observed app
+            text = _short(f["input"], 120).replace("`", "'").replace("\n", " ")
+            out.append(f"- `{text}`: {', '.join(f['counted']) or f.get('error') or ''}")
+        if crit["failing"]:
+            out.append("")
+    comp = r["comparison"]
+    if comp:
+        out += [f"<details><summary>Scores against <code>{_e(comp['base']['name'])}</code></summary>",
+                "", "| Score | Base | This run | Diff | 95% interval |", "|---|---|---|---|---|"]
+        for n, c in comp["scores"].items():
+            ci = c.get("ci95")
+            ci_s = (f"{ci[0] * 100:+.1f} to {ci[1] * 100:+.1f}" if ci else "n/a") + (
+                "" if c.get("significant") or not c["diff"] else " (noise)")
+            diff = f"{c['diff'] * 100:+.1f} pts" if c["diff"] is not None else "n/a"
+            out.append(f"| {n} | {_pct(c['base'])} | {_pct(c['comparison'])} | {diff} | {ci_s} |")
+        out += ["", "</details>", ""]
+    out += [f"<details><summary>All {len(checks)} checks</summary>", "",
+            "| Check | Status | Measured | Limit | Note |", "|---|---|---|---|---|"]
+    out += [_check_row(c) for c in checks]
+    out += ["", "</details>", "", "<details><summary>What this run does not show</summary>", ""]
+    out += [f"- {g}" for g in r["gaps"]]
+    out += ["", "</details>"]
+    return "\n".join(out) + "\n"
+
+
+def _check_row(c: dict) -> str:
+    meas = f"{c['measured']:.4g}" if isinstance(c["measured"], float) else c["measured"]
+    cell = lambda v: str(v).replace("|", "/").replace("\n", " ")  # noqa: E731
+    return (f"| {cell(c['check'])} | {c['status'].upper()} | {cell(meas)} | {cell(c['limit'])} "
+            f"| {cell(c['detail'])} |")

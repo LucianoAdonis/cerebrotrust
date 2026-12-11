@@ -15,6 +15,8 @@ rest as an ongoing loop the customer team owns.
 - Ask where data may live and what may be stored. Write the answer down.
 - Find the owner: the person who decides whether a change ships.
 - Agree that you will not change production behaviour without that person.
+- If the job is a new agent rather than an app already in use, start one step
+  earlier: `cerebro intake new` / `cerebro intake score` (skill: `cerebrotrust-intake`).
 
 ## 1. See it: instrument the app (skill: `cerebrotrust-instrument`)
 
@@ -91,7 +93,8 @@ cerebro patterns --experiment candidate-a
 ## 6. Hand off: make it the team's loop (skill: `cerebrotrust-report`)
 
 - CI: `cerebro eval ... --gate --strict` on every prompt, model, retrieval or
-  dataset change (`.github/workflows/ci.yml` shows the shape).
+  dataset change, with the result posted on the pull request
+  (`templates/eval-gate.yml`).
 - Online scoring on a schedule, patterns reviewed weekly.
 - The dataset grows from flagged production rows, with expected answers
   written by the team.

@@ -102,11 +102,12 @@ the point is the shape of the work. The report is in
 
 | Need | Tool |
 |---|---|
+| Decide what to build first | `cerebro intake new` / `score`: every candidate use case answers the same fifteen questions and is routed build, delay, redirect, backlog, or undecided with the unknowns that decide it |
 | See what the app does | Tracing (`@traced`, spans, SDK wrappers, HTTP auto-patch), a **recording proxy** for any language, a JS SDK, a span collector, a web viewer |
 | Know how good it is | Scorers (code checks, LLM judges, human review), versioned datasets with a held-out split, experiments with pass@k and pass^k over trials |
 | Beat what people do today | `import_outputs` / `cerebro import-outputs`: the team's recorded answers become an experiment, scored by the same scorers, with handle time and cost per case |
 | Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals (flagged when within noise), critical cases newly failing, latency and cost |
-| Agree what good enough means | `cerebrotrust.toml` expectations (thresholds, budgets, regressions, a critical-case veto, pass^k) and `cerebro gate` for CI |
+| Agree what good enough means | `cerebrotrust.toml` expectations (thresholds, budgets, regressions, a critical-case veto, pass^k) and `cerebro gate` for CI, which can write its result as a pull-request comment (`--markdown`, workflow in `playbooks/templates/eval-gate.yml`) |
 | Find what to fix | Online scoring of production logs, failure pattern discovery with evidence |
 | Tell people | Markdown/HTML reports that state their own gaps |
 | Let an agent do the work | MCP server over the store, plus ten skills (one per step of the FDE method) served as a Claude Code plugin, MCP prompts and a `/.well-known/agent-skills` index |
