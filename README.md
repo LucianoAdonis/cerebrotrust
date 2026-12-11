@@ -25,7 +25,6 @@ python demo/run_demo.py      # the whole loop on a sample app, offline, ~6 secon
 | Tell people | Markdown/HTML reports that state their own gaps |
 | Let an agent do the work | MCP server over the store, plus ten skills (one per step of the FDE method) served as a Claude Code plugin, MCP prompts and a `/.well-known/agent-skills` index |
 | Run evals without touching live systems | `cerebro replay`: a mock MCP server answering from recorded production tool calls |
-| Compare with the current process | `cerebro shadow`: recorded human answers scored with the agent's scorers |
 | Know when to roll back | `cerebro watch`: live metrics against `[watch]` limits, exit 1 is the trigger |
 
 How it lines up with Braintrust, feature by feature, including what is
@@ -141,7 +140,7 @@ report to `demo/reports/`. Point it at real models with one env var.
 ```
 cerebrotrust/      the package: store, tracing, providers, wrappers, autopatch, proxy,
                    scorers, datasets, evals, expectations, online, patterns, report,
-                   server + ui.html, mcp, cli, skills, replay, shadow, watch
+                   server + ui.html, mcp, cli, skills, replay, watch
 sdk-js/            Node tracing SDK (posts to `cerebro serve`)
 skills/            ten agent skills (Claude Code plugin layout; see docs/skills.md)
 playbooks/         FDE engagement playbook and templates

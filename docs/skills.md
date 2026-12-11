@@ -16,7 +16,7 @@ table, with sources, is the FDE track at https://glassbox.neorgon.com/#fde-metho
 | 5 Acceptance criteria | `cerebrotrust-expectations` | `cerebrotrust.toml`, `cerebro gate` |
 | 7 Evals, 8 Hillclimb, 13 Model upgrades | `cerebrotrust-compare-models` | datasets, `Eval`, `cerebro compare` |
 | 8 Hillclimb | `cerebrotrust-investigate` | `cerebro patterns`, traces, regression sets |
-| 10 Shadow mode | `cerebrotrust-shadow` | `cerebro shadow`: the human baseline scored with the agent's scorers |
+| 10 Shadow mode | `cerebrotrust-shadow` | `cerebro import-outputs` (the current process as an experiment) + `cerebro compare` |
 | 11 Go-live sign-off | `cerebrotrust-report` | `cerebro report` |
 | 12 Rollout, 13 Maintain | `cerebrotrust-rollout` | `cerebro watch`: the rollback trigger on live metrics |
 

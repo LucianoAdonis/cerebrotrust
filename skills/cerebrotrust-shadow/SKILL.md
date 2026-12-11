@@ -17,17 +17,22 @@ Each case needs what the agent sees and what the current process did with it.
   read-only or replay mode, see `cerebrotrust-replay`). Its traces land in the store.
 - Collect what the current process produced for the same cases: the human's
   answer or decision, from the ticketing or case system.
-- Build one dataset where each record has the case as `input` and the human
-  result in `metadata.human_output` (any field works, pass `--field`):
+- Freeze the cases into a dataset, and keep what the current process did in
+  a separate file, one line per case, matched by the dataset record's `id`
+  (or by its `input`):
 
 ```
-cerebro datasets from-logs shadow-raw \
+cerebro datasets from-logs shadow-week1 \
     --where "created > CAST(strftime('%s','2026-12-01') AS REAL)"
-cerebro datasets export shadow-raw --file shadow.jsonl
-# add metadata.human_output to each line, joined on the case id
-cerebro datasets add-jsonl shadow-week1 --file shadow.jsonl
 cerebro datasets snapshot shadow-week1 --snapshot week1
 ```
+
+```json
+{"id": "<record id>", "output": "what the human answered", "latency_s": 540, "cost_usd": 4.10}
+```
+
+Leave `latency_s` or `cost_usd` out when they were not recorded. Unknown is
+not zero.
 
 A shadow week heavy on easy cases reports an accuracy production will never
 see. Check the case mix against the baseline volumes from intake.
@@ -40,28 +45,25 @@ example `agent-shadow-week1`.
 
 ## 3. Score the current process with the same scorers
 
-```
-cerebro shadow shadow-week1 --scorers must_include no_pii max_words:120 \
-    --name human-week1 --agent agent-shadow-week1
-```
+Import the recorded human answers as an experiment of their own, scored with
+the **same scorers** as the agent's eval (`cerebro import-outputs`, or
+`cerebrotrust.baseline.import_outputs(...)` in Python when the scorers are
+rubrics or custom code). Then everything else already works on it:
 
-Or in Python, when scorers are rubrics or custom code:
-
-```python
-from cerebrotrust.shadow import human_baseline, side_by_side
-human, coverage = human_baseline("acme", ds, scores=SAME_SCORERS, experiment_name="human-week1")
+```
+cerebro compare human-week1 agent-shadow-week1
+cerebro report agent-shadow-week1 --base human-week1
 ```
 
-This scores the recorded human answers as an experiment of their own, so
-`cerebro compare human-week1 agent-shadow-week1`, reports and gates all work.
-
-- Cases with no recorded human answer are left out and counted (`coverage`),
-  not scored as human failures.
-- The human experiment's latency and cost are not the human's; its notes say
-  so and reports list it under what they do not show. Use the handle times
-  from intake for the time and cost comparison.
+- Cases with no recorded human answer are not human failures. Count them and
+  report them as unmeasured.
+- Recorded `latency_s` and `cost_usd` replace measured ones, so cycle time and
+  cost per case compare directly. Where they were not recorded, use the handle
+  times from intake and say so.
 - Scores present on one side only are unmeasured for the other. Use the same
   scorers, or say which criteria went unmeasured.
+- Read the critical cases separately: a critical case the agent gets wrong and
+  the human got right blocks go-live whatever the averages say.
 
 ## 4. Have SMEs grade a sample of both
 

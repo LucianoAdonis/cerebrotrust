@@ -1,4 +1,4 @@
-"""Skills serving, replay MCP, shadow baseline and watch. Standard library only."""
+"""Skills serving, replay MCP and watch. Standard library only."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ sys.path.insert(0, str(ROOT))
 import cerebrotrust as ct  # noqa: E402
 from cerebrotrust import replay as RP  # noqa: E402
 from cerebrotrust import scorers as S  # noqa: E402
-from cerebrotrust import shadow as SH  # noqa: E402
 from cerebrotrust import skills as K  # noqa: E402
 from cerebrotrust import tracing  # noqa: E402
 from cerebrotrust import watch as W  # noqa: E402
@@ -163,33 +162,6 @@ class ReplayTests(Base):
         self.assertEqual(replies[1]["result"]["tools"][0]["name"], "lookup")
         self.assertEqual(json.loads(replies[2]["result"]["content"][0]["text"])["status"], "shipped")
         self.assertFalse(replies[2]["result"]["isError"])
-
-
-class ShadowTests(Base):
-    def test_human_baseline_and_side_by_side(self):
-        rows = [{"id": f"r{i}", "input": f"q{i}", "expected": "yes",
-                 "metadata": ({"human_output": "yes" if i < 3 else "no"} if i < 4 else {})}
-                for i in range(5)]
-        agent = ct.Eval("test", rows, lambda x: "yes", scores=[S.exact_match()],
-                        experiment_name="agent", quiet=True)
-        human, cov = SH.human_baseline("test", rows, [S.exact_match()], store=self.store, quiet=True)
-        self.assertEqual(cov, {"cases": 5, "with_human_answer": 4, "left_out": 1,
-                               "field": "human_output"})
-        self.assertAlmostEqual(human.summary["scores"]["exact_match"]["mean"], 0.75)
-        self.assertEqual(human.summary["errors"], 0)
-        stored = self.store.get_experiment(human.id)["summary"]["metrics"]
-        self.assertIsNone(stored["cost_mean_usd"])  # unknown, not zero
-        self.assertIsNone(stored["latency_p95_s"])
-        notes = human.experiment["metadata"]["notes"]
-        self.assertTrue(any("not measured" in n for n in notes))
-        sbs = SH.side_by_side(self.store, human.id, agent.id)
-        self.assertEqual(sbs["agent_at_or_above_human"], ["exact_match"])
-        self.assertEqual(sbs["comparison"]["aligned_rows"], 4)
-
-    def test_no_human_answers(self):
-        with self.assertRaises(ValueError):
-            SH.human_baseline("test", [{"input": "q", "metadata": {}}], [S.exact_match()],
-                              store=self.store, quiet=True)
 
 
 class WatchTests(Base):
