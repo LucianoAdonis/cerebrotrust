@@ -46,17 +46,24 @@ example `agent-shadow-week1`.
 ## 3. Score the current process with the same scorers
 
 Import the recorded human answers as an experiment of their own, scored with
-the **same scorers** as the agent's eval (`cerebro import-outputs`, or
-`cerebrotrust.baseline.import_outputs(...)` in Python when the scorers are
-rubrics or custom code). Then everything else already works on it:
+the **same scorers** as the agent's eval:
 
 ```
+cerebro import-outputs human-answers.jsonl --dataset shadow-week1 --version week1 \
+    --name human-week1 --source human --scorers must_include no_pii max_words:120
 cerebro compare human-week1 agent-shadow-week1
 cerebro report agent-shadow-week1 --base human-week1
 ```
 
-- Cases with no recorded human answer are not human failures. Count them and
-  report them as unmeasured.
+When the scorers are rubrics or custom code, use Python:
+`from cerebrotrust.baseline import import_outputs` then
+`import_outputs("acme", ds, "human-answers.jsonl", scores=SAME_SCORERS, experiment_name="human-week1")`.
+Lines match records by `id` first, then by `input`. The imported experiment
+is never picked as an automatic baseline, so always compare by name.
+
+- Cases with no recorded human answer are left out of the import and counted
+  in its notes. They show up in the comparison as unmatched rows, not as human
+  failures: report them as unmeasured.
 - Recorded `latency_s` and `cost_usd` replace measured ones, so cycle time and
   cost per case compare directly. Where they were not recorded, use the handle
   times from intake and say so.
