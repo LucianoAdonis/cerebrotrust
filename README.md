@@ -22,7 +22,7 @@ Apache-2.0.
 Python 3.11 or newer.
 
 ```
-pip install "cerebrotrust @ git+https://github.com/LucianoAdonis/cerebrotrust"
+pip install cerebrotrust
 cerebro demo
 ```
 
