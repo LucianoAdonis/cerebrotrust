@@ -834,5 +834,58 @@ class ModernAppTests(Base):
 
 
 
+# ----------------------------------------------------------------------------
+# The README tour: no silent zeros, and the demo runs from an installed package.
+# ----------------------------------------------------------------------------
+
+class TourTests(Base):
+    def _cli(self, *args, cwd=None):
+        env = {k: v for k, v in os.environ.items() if k not in ("CEREBRO_PROJECT", "CEREBRO_DB")}
+        env["PYTHONPATH"] = str(ROOT)
+        return subprocess.run([sys.executable, "-m", "cerebrotrust", "--db", str(self.store.path), *args],
+                              capture_output=True, text=True, env=env, cwd=cwd or self.tmp)
+
+    def test_single_project_store_is_used_without_naming_it(self):
+        ct.Eval("acme", [{"input": 1, "expected": 1}], lambda x: 1, scores=[S.exact_match()],
+                experiment_name="only-run", quiet=True)
+        r = self._cli("experiments")
+        self.assertIn("only-run", r.stdout, r.stderr)
+
+    def test_several_projects_without_a_choice_is_an_error_not_zeros(self):
+        for proj in ("acme", "globex"):
+            ct.Eval(proj, [{"input": 1, "expected": 1}], lambda x: 1, scores=[S.exact_match()],
+                    experiment_name=f"{proj}-run", quiet=True)
+        r = self._cli("score-logs", "--scorers", "no_pii")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("acme, globex", r.stderr)
+        r = self._cli("experiments", "--project", "globex")
+        self.assertIn("globex-run", r.stdout)
+
+    def test_empty_results_say_where_they_looked(self):
+        ct.Eval("acme", [{"input": 1, "expected": 1}], lambda x: 1, scores=[S.exact_match()],
+                experiment_name="acme-run", quiet=True)
+        r = self._cli("experiments", "--project", "typo")
+        self.assertIn("No experiments in project 'typo'", r.stderr)
+        self.assertIn("acme", r.stderr)
+        r = self._cli("patterns", "--project", "acme")
+        self.assertIn("No scored rows", r.stdout)
+
+    def test_demo_copies_into_a_folder_and_keeps_edits(self):
+        from cerebrotrust import demo
+        dest = Path(self.tmp) / "d"
+        self.assertTrue(demo.copy(dest))
+        for f in ("run_demo.py", "cerebrotrust.toml", "larkspur_assistant/app.py", "evals/golden.jsonl"):
+            self.assertTrue((dest / f).is_file(), f)
+        self.assertFalse((dest / ".cerebrotrust").exists())
+        (dest / "cerebrotrust.toml").write_text("# edited", encoding="utf-8")
+        self.assertFalse(demo.copy(dest))
+        self.assertEqual((dest / "cerebrotrust.toml").read_text(encoding="utf-8"), "# edited")
+        other = Path(self.tmp) / "busy"
+        other.mkdir()
+        (other / "x.txt").write_text("x", encoding="utf-8")
+        with self.assertRaises(FileExistsError):
+            demo.copy(other)
+
+
 if __name__ == "__main__":
     unittest.main()

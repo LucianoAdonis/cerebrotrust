@@ -1,25 +1,60 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "cerebrotrust"
-version = "0.1.0"
-description = "Observability, evals and investigation for AI apps you did not build. Local-first, standard library only."
+version = "0.2.0"
+description = "Measure an AI app you did not build: trace it without code changes, score it, compare models, and hand the customer a report that states its own gaps. Local-first, no dependencies."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
+authors = [{ name = "LucianoAdonis" }]
+keywords = ["llm", "evals", "observability", "tracing", "ai", "forward-deployed-engineering", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Testing",
+    "Topic :: System :: Monitoring",
+]
 dependencies = []
 
 [project.optional-dependencies]
 anthropic = ["anthropic"]
 
+[project.urls]
+Homepage = "https://lucianoadonis.github.io/cerebrotrust/"
+Source = "https://github.com/LucianoAdonis/cerebrotrust"
+Issues = "https://github.com/LucianoAdonis/cerebrotrust/issues"
+Changelog = "https://github.com/LucianoAdonis/cerebrotrust/blob/main/CHANGELOG.md"
+
 [project.scripts]
 cerebro = "cerebrotrust.cli:main"
 
 [tool.setuptools]
-packages = ["cerebrotrust"]
+# The offline demo (demo/ in the repo) ships inside the wheel so that
+# `pip install cerebrotrust && cerebro demo` works without a checkout; the
+# agent skills (skills/) ship the same way for `cerebro skills` and the MCP server.
+packages = ["cerebrotrust", "cerebrotrust._demo", "cerebrotrust._demo.larkspur_assistant",
+            "cerebrotrust._demo.evals", "cerebrotrust._demo.reports", "cerebrotrust._skills"]
+
+[tool.setuptools.package-dir]
+"cerebrotrust._demo" = "demo"
+"cerebrotrust._skills" = "skills"
 
 [tool.setuptools.package-data]
 cerebrotrust = ["ui.html"]
+"cerebrotrust._demo" = ["*.toml", "*.md"]
+"cerebrotrust._demo.larkspur_assistant" = ["*.json"]
+"cerebrotrust._demo.evals" = ["*.jsonl"]
+"cerebrotrust._demo.reports" = ["*.md", "*.html"]
+"cerebrotrust._skills" = ["*/SKILL.md"]

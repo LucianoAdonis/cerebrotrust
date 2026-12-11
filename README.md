@@ -1,17 +1,100 @@
 # Cerebrotrust
 
-Observability, evals and failure investigation for AI apps **you did not
-build**. A toolkit plus agent skills for forward deployed engineers who join a
-customer team, find an assistant or agent everyone trusts and nobody has
-measured, and need to answer: how good is it, would another model be better,
-and what should we fix first?
+**Measure an AI app you did not build.** Trace it without touching its code,
+score what it does, compare models on the same questions, and hand the
+customer a report that says what it found and what it could not measure.
 
-Local-first: one Python package with no dependencies, one SQLite file, one
-HTML viewer. It runs on a laptop, a customer VM, or in CI, offline if needed.
+For forward deployed engineers and consultants who join a customer, find an
+assistant or agent that everyone trusts and nobody has measured, and have a
+few days to answer: *how good is it, would another model be better, and what
+should we fix first?*
+
+Runs where you are: one Python package with no dependencies, one SQLite file,
+one HTML viewer. Laptop, customer VM or CI runner, offline if it has to be.
+Apache-2.0.
+
+![A production trace in the viewer: the support assistant repeated a customer's email address, and the no_pii check flags it](https://raw.githubusercontent.com/LucianoAdonis/cerebrotrust/main/docs/img/trace.png)
+
+## Try it in two minutes
+
+Python 3.11 or newer.
 
 ```
-python demo/run_demo.py      # the whole loop on a sample app, offline, ~6 seconds
+pip install "cerebrotrust @ git+https://github.com/LucianoAdonis/cerebrotrust"
+cerebro demo
 ```
+
+`cerebro demo` copies a small, working support assistant for a fictional
+outdoor-gear shop into `./cerebrotrust-demo`, runs 150 production-like
+requests and a 24-question eval against two simulated models, and writes a
+report. No API key, no network, about ten seconds. Then:
+
+```
+cd cerebrotrust-demo
+cerebro patterns
+```
+
+```
+[HIGH] Fails no_pii when about order  (7 rows, 5%)
+  7 rows (5% of the sample) fail no_pii. Severity: high.
+  Inputs often mention: order
+  Evidence spans: 7d4cd43f624e, a3ec308834e0, 70dfd1ee6a82, 49524e23b4c6, 0983cb92a92d
+  Suggested next step: Personal data appears in outputs. Redact before the model sees it,
+  or filter outputs, and add these rows to a regression dataset.
+```
+
+The production model repeats customers' email addresses on order questions.
+Would the candidate model fix it?
+
+```
+cerebro compare larkspur-quick larkspur-careful
+```
+
+```
+larkspur-quick -> larkspur-careful: IMPROVEMENT (24 aligned rows)
+  cites_policy                   61.9% ->   88.2%   +26.3 pts  ci95=+5.9..+47.1  better=4 worse=0
+  must_include                   64.6% ->   93.8%   +29.2 pts  ci95=+12.5..+50.0  better=7 worse=0
+  must_not_include               80.0% ->  100.0%   +20.0 pts  ci95=+0.0..+60.0  better=1 worse=0  (within noise)
+  no_pii                         87.5% ->  100.0%   +12.5 pts  ci95=+0.0..+25.0  better=3 worse=0  (within noise)
+  ...
+  critical cases: 5 aligned, 0 newly failing, 3 fixed
+  latency_p95_s                      0.0505 -> 0.1683
+  cost_mean_usd                   $4.44e-05 -> $0.00114
+```
+
+Better on required facts and policy citations, with two gains too small to
+tell from noise on 24 questions; it fixes 3 of the 5 cases tagged critical
+and breaks none. It is also about three times slower and costs 25 times as
+much per request. Is that inside what the customer agreed to?
+
+```
+cerebro gate larkspur-careful --strict      # PASS, exit 0
+cerebro gate larkspur-quick                 # FAIL: must_include, no_pii, 2 of 5 critical cases, ... exit 1
+cerebro serve                               # browse it all at http://127.0.0.1:8765
+```
+
+The demo's numbers come from a simulator, so they describe the simulation;
+the point is the shape of the work. The report is in
+`cerebrotrust-demo/reports/`; a committed copy is in
+[demo/reports/](demo/reports/larkspur-careful-vs-quick.md).
+
+| | |
+|---|---|
+| ![Two experiments compared row by row with 95% intervals](https://raw.githubusercontent.com/LucianoAdonis/cerebrotrust/main/docs/img/experiments.png) | ![A failure pattern with its evidence traces and a brief to hand to an agent](https://raw.githubusercontent.com/LucianoAdonis/cerebrotrust/main/docs/img/patterns.png) |
+| Compare two runs: per-check change, 95% interval, rows that got better or worse, latency and cost | Failure patterns in production logs, with the evidence and a brief you can paste to an agent |
+
+![The HTML report a customer reads: verdict, scores with intervals, latency and cost, agreed expectations](https://raw.githubusercontent.com/LucianoAdonis/cerebrotrust/main/docs/img/report.png)
+
+## Who it is for
+
+| Use case | What you run |
+|---|---|
+| **First week at a customer.** It is in production; you may not change its code yet. | `cerebro proxy`, change one base-URL setting, then `cerebro score-logs` and `cerebro patterns` |
+| **Model migration decision.** Move to model B, or to a local model? | One `Eval` per model on the same dataset version, `cerebro compare`, `cerebro report` |
+| **Locked-down environment.** No new services, no outbound data. | A 110 KB wheel with no dependencies and one SQLite file |
+| **Agreed quality bar in CI.** | `[expectations]` in `cerebrotrust.toml`, `cerebro gate --strict` |
+| **Beat what people do today.** | `cerebro import-outputs`: the team's recorded answers scored as a baseline experiment |
+| **Let an agent dig.** | The MCP server plus ten skills, one per step of the FDE method |
 
 ## What is in the box
 
@@ -28,23 +111,53 @@ python demo/run_demo.py      # the whole loop on a sample app, offline, ~6 secon
 | Run evals without touching live systems | `cerebro replay`: a mock MCP server answering from recorded production tool calls |
 | Know when to roll back | `cerebro watch`: live metrics against `[watch]` limits, exit 1 is the trigger |
 
-How it lines up with Braintrust, feature by feature, including what is
-missing and what is out of scope: [docs/braintrust-comparison.md](docs/braintrust-comparison.md).
+## Why this and not Arize Phoenix or Braintrust
 
-## Install
+Phoenix and Braintrust are platforms for a team that owns its app and
+watches it for months. **If that is you, use one of them:** Phoenix is free
+to self-host and has the integrations, playground and multi-user server that
+Cerebrotrust does not; Braintrust is a hosted platform for the whole team.
 
-Python 3.11+. From this folder:
+Cerebrotrust is for the engagement before that: someone else's app, their
+environment, a few days, and a written answer at the end.
 
-```
-pip install -e .              # adds the `cerebro` command
-pip install -e ".[anthropic]" # optional: Claude models through the official SDK
-```
+- **Zero-code tracing for any language.** Change the model base URL to the
+  recording proxy. No SDK in their code, no OpenTelemetry collector.
+- **Nothing to stand up.** No server, database or account; `pip install` of a
+  package with no dependencies (Phoenix 22.3.0 declares 53 base
+  requirements).
+- **A deliverable, not a dashboard.** The report states its verdict, its
+  intervals, the agreed expectations, and a section on what it does not show.
+- **Unknown is not zero.** A model with no price shows cost as unknown; a
+  check that was not measured does not pass the gate.
+- **Bring your own agent.** MCP server and skills, so the reasoning model is
+  the one the customer already approved.
 
-Or without installing: `python -m cerebrotrust ...` from the repo root.
+Full comparison, sources and the cases where you should pick the others:
+[docs/why-cerebrotrust.md](docs/why-cerebrotrust.md).
 
-## Five-minute tour
+## What it does not do
 
-**1. Trace an app without changing it.** Point its model base URL at the proxy:
+- **It sees model calls, not the rest of the app.** A tool or internal API
+  that fails leaves no trace unless you wrap that function with `@traced`.
+- **It finds what scorers flag.** Over-promising, instructions planted in
+  retrieved data, wrong-language answers and cost spikes need a scorer you
+  write (an LLM rubric works); pattern discovery groups failures, it does not
+  invent checks.
+- **One user, one machine.** No authentication, no multi-user server, no
+  retention policy, SQLite only. Bind the viewer to localhost (the default).
+- **No playground or prompt management.**
+- **No compliance certification.** It helps you keep data local; it is not
+  certified for anything.
+
+We test it against generated companies with planted faults
+([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness): before the 0.2 fixes it
+found 27% to 79% of planted findings per company. What it caught and missed
+is in [docs/why-cerebrotrust.md](docs/why-cerebrotrust.md#what-it-catches-measured).
+
+## On your own app
+
+**1. Trace it without changing it.** Point its model base URL at the proxy:
 
 ```
 cerebro proxy --project acme --port 8788
@@ -52,6 +165,9 @@ ANTHROPIC_BASE_URL=http://127.0.0.1:8788/anthropic  python their_app.py
 OPENAI_BASE_URL=http://127.0.0.1:8788/openai/v1     node their_app.js
 cerebro serve                                        # http://127.0.0.1:8765
 ```
+
+The proxy forwards to the real vendor; add `--upstream name=http://host:port`
+for a local model server or gateway.
 
 Or in Python, from outside their code:
 
@@ -61,6 +177,9 @@ from cerebrotrust.autopatch import patch_http
 ct.init("acme"); patch_http()                    # model calls become llm spans
 their_app.retrieve = ct.traced(their_app.retrieve, span_type="tool")
 ```
+
+Or with the SDK client: `ct.wrap_anthropic(client)` / `ct.wrap_openai(client)`
+trace the client **in place** (the same object is returned).
 
 **2. Compare two models on the same rows.**
 
@@ -77,8 +196,9 @@ for model in ["current-model", "candidate-model"]:
 ```
 
 ```
+cerebro init                                             # cerebrotrust.toml: project, prices, expectations
 cerebro compare current-model candidate-model
-cerebro report candidate-model --base current-model     # reports/candidate-model.html
+cerebro report candidate-model --base current-model      # reports/candidate-model.html
 cerebro gate candidate-model --strict                    # exit 1 if expectations fail
 ```
 
@@ -107,6 +227,10 @@ cerebro patterns
 cerebro datasets from-logs regressions --where "json_extract(scores,'$.no_pii') < 1"
 ```
 
+Commands work on the project named by `--project`, `cerebrotrust.toml` or
+`$CEREBRO_PROJECT`. With none of those, a store holding one project uses it,
+and a store holding several asks you to choose instead of printing zeros.
+
 **4. Hand it to an agent.**
 
 ```
@@ -125,73 +249,78 @@ method). The repo is also a Claude Code plugin and marketplace:
 
 Agents without Claude Code get the same skills from the MCP server
 (`get_skill`, or MCP prompts) or over HTTP from `cerebro serve` at
-`/.well-known/agent-skills/index.json`.
+`/.well-known/agent-skills/index.json`. The skills ship in the package, so
+`cerebro skills list` works after `pip install` too.
 
-## Models
+## Models and cost
 
-Any model is a spec string: `anthropic:claude-opus-5-5` (official SDK),
-`openai:<model>` (any OpenAI-compatible API), `local:<model>` (llama.cpp,
-llama-swap, vLLM, LM Studio at `CEREBRO_LOCAL_URL`), `ollama:<model>`, or
-`mock:<name>` for offline tests. Costs come from a dated price table
-(`cerebrotrust/pricing.py`) overridable in `cerebrotrust.toml`; a model with no
-price shows cost as unknown, never as a guess. Local models are not assumed
-to be free: set `[pricing."local:<model>"]` (to 0 if that is the agreed
-figure) or their cost stays unknown.
+Any model is a spec string: `anthropic:claude-opus-5-5` (official SDK, `pip
+install "cerebrotrust[anthropic]"`), `openai:<model>` (any OpenAI-compatible
+API), `local:<model>` (llama.cpp, llama-swap, vLLM, LM Studio at
+`CEREBRO_LOCAL_URL`), `ollama:<model>`, or `mock:<name>` for offline tests.
+
+Costs come from a dated price table (`cerebrotrust/pricing.py`) that
+`cerebrotrust.toml` overrides. A model with no price shows cost as unknown,
+never as a guess. Local models are not assumed to be free: set
+`[pricing."local:<model>"]` (to 0 if that is the agreed figure) or their cost
+stays unknown.
 
 Model calls are recorded with their text **and tool calls**, and with token
-usage for streamed calls too (from the stream's usage events), through the
-proxy, the HTTP auto-patch (`urllib`, `httpx` and `httpx2`, sync and async)
-and the SDK wrappers (sync and async clients, `stream=True`,
-`messages.stream()`). An OpenAI-compatible stream carries usage only when the
-request sets `stream_options={"include_usage": true}`; without it tokens and
-cost are recorded as unknown.
+usage for streamed calls too, through the proxy, the HTTP auto-patch
+(`urllib`, `httpx` and `httpx2`, sync and async) and the SDK wrappers (sync and
+async clients, `stream=True`, `messages.stream()`). An OpenAI-compatible stream
+carries usage only when the request sets `stream_options={"include_usage":
+true}`; without it tokens and cost are recorded as unknown.
 
-Tracing never breaks the traced app: if the store or the collector fails,
-the span is dropped with one warning on stderr and the app's call returns
-normally. Spans sent to `cerebro serve` (`CEREBRO_URL`) go from a background
-thread, so a slow or dead collector does not slow the app either.
+## Safety
 
-`cerebro serve` only accepts POSTs sent as `application/json`, refuses
-requests from other web origins and non-loopback `Host` names (add hosts with
-`CEREBRO_ALLOWED_HOSTS`), and serves the viewer with a strict
-Content-Security-Policy, so a web page open in the analyst's browser cannot
-plant spans or read the store.
-
-## The demo
-
-[demo/](demo/README.md) holds **Larkspur Outdoor Co.'s support assistant**: a
-small, working, uninstrumented app with keyword retrieval, an order lookup, and
-a system prompt full of business rules, running on an offline model simulator
-with two models (`larkspur-quick` in production, `larkspur-careful` as the
-candidate). `demo/run_demo.py` walks the whole FDE loop on it and writes a
-report to `demo/reports/`. Point it at real models with one env var.
+- Tracing never breaks the traced app: if the store or the collector fails,
+  the span is dropped with one warning on stderr and the app's call returns
+  normally. Spans sent to `cerebro serve` (`CEREBRO_URL`) go from a background
+  thread, so a slow or dead collector does not slow the app.
+- `cerebro serve` only accepts POSTs sent as `content-type: application/json`,
+  refuses other web origins and non-loopback `Host` names (add hosts with
+  `CEREBRO_ALLOWED_HOSTS`), and serves the viewer with a strict
+  Content-Security-Policy, so a web page open in the analyst's browser cannot
+  plant spans or read the store.
+- Auth headers are never stored. `ct.init(capture="sizes")` keeps only sizes,
+  and `redact=` lets you scrub text before it is written.
 
 ## For FDEs
 
-- [playbooks/fde-engagement.md](playbooks/fde-engagement.md): the engagement arc,
-  step by step, with deliverables and anti-patterns.
+- [playbooks/fde-engagement.md](playbooks/fde-engagement.md): the engagement
+  arc, step by step, with deliverables and anti-patterns.
 - [playbooks/templates/](playbooks/templates/): eval file, expectations
   worksheet, report cover note.
 - [skills/](skills/): the same procedures, written for an agent.
+- [demo/](demo/README.md): the Larkspur demo in detail, and how to point it
+  at real models.
 
 ## Layout
 
 ```
 cerebrotrust/      the package: store, tracing, providers, wrappers, autopatch, proxy,
                    scorers, datasets, evals, expectations, online, patterns, report,
-                   server + ui.html, mcp, cli, skills, replay, watch
+                   server + ui.html, mcp, cli, skills, replay, watch, demo
 sdk-js/            Node tracing SDK (posts to `cerebro serve`)
-skills/            ten agent skills (Claude Code plugin layout; see docs/skills.md)
+skills/            ten agent skills (Claude Code plugin layout; see docs/skills.md;
+                   shipped in the wheel as cerebrotrust._skills)
 playbooks/         FDE engagement playbook and templates
 demo/              Larkspur assistant, model simulator, eval, end-to-end script
-docs/              Braintrust comparison, architecture
+                   (shipped in the wheel as cerebrotrust._demo)
+docs/              positioning, Braintrust comparison, architecture, screenshots
+site/              the project page (GitHub Pages)
 tests/             unittest suite (stdlib only)
 ```
 
-## Tests
+## Development
+
+From a checkout: `pip install -e .`, or run `python -m cerebrotrust ...` from
+the repo root without installing.
 
 ```
 python -m unittest discover -s tests -v
+python demo/run_demo.py
 ```
 
 ## License

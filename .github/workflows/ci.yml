@@ -19,6 +19,37 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 
+  package:
+    # What a new user does: install the wheel in a clean venv, then run the tour.
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build
+        run: python -m pip install build && python -m build
+      - name: Install the wheel in a clean venv and run the README tour
+        shell: bash
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          if [ -d "$RUNNER_TEMP/venv/Scripts" ]; then BIN="$RUNNER_TEMP/venv/Scripts"; else BIN="$RUNNER_TEMP/venv/bin"; fi
+          "$BIN/python" -m pip install dist/*.whl
+          mkdir "$RUNNER_TEMP/tour" && cd "$RUNNER_TEMP/tour"
+          "$BIN/cerebro" --version
+          "$BIN/cerebro" skills list > /dev/null
+          "$BIN/cerebro" demo
+          cd cerebrotrust-demo
+          "$BIN/cerebro" experiments | grep larkspur-careful
+          "$BIN/cerebro" compare larkspur-quick larkspur-careful | grep IMPROVEMENT
+          "$BIN/cerebro" patterns | grep "no_pii"
+          "$BIN/cerebro" gate larkspur-careful --strict
+          ! "$BIN/cerebro" gate larkspur-quick
+
   eval-gate:
     # The pattern a customer repo copies: run the eval, then gate on the agreed
     # expectations. Here it runs the offline demo, so it needs no secrets.

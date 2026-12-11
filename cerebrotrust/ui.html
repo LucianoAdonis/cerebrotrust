@@ -136,7 +136,12 @@ async function expView(id) {
 
 async function compareView(a, b) {
   const c = await api(`/api/compare?base=${enc(a)}&comparison=${enc(b)}`);
-  const rows = c.rows.slice().sort((x, y) => Object.values(x.deltas).reduce((p, q) => p + q, 0) - Object.values(y.deltas).reduce((p, q) => p + q, 0));
+  const total = r => Object.values(r.deltas).reduce((p, q) => p + q, 0);
+  // regressions first (worst first), then the biggest improvements, unchanged rows last
+  const rank = r => { const t = total(r); return t < 0 ? t - 1e6 : -t; };
+  const rows = c.rows.slice().sort((x, y) => rank(x) - rank(y));
+  const metric = (k, v) => v == null ? 'unknown' : k === 'cost_mean_usd' ? '$' + (+v).toPrecision(3)
+    : k === 'errors' ? String(v) : k === 'tokens_mean' ? (+v).toFixed(1) : (+v).toFixed(4);
   $('#detail').innerHTML = `<h2>${esc(c.base.name)} → ${esc(c.comparison.name)} <span class="pill">${esc(c.grade)}</span></h2>
     <div class="muted">${esc(c.aligned_rows)} aligned rows · <a href="/api/report/${enc(b)}?base=${enc(a)}" target="_blank" rel="noopener">open report</a></div>
     <table><tr><th>Score</th><th>Base</th><th>Comparison</th><th>Diff</th><th>95% CI</th><th>Better</th><th>Worse</th></tr>
@@ -144,8 +149,8 @@ async function compareView(a, b) {
       <td class="${(s.diff || 0) > 0 ? 'good' : (s.diff || 0) < 0 ? 'bad' : ''}">${s.diff == null ? 'n/a' : (s.diff * 100).toFixed(1) + ' pts'}</td>
       <td class="muted">${s.ci95 ? (s.ci95[0] * 100).toFixed(1) + ' to ' + (s.ci95[1] * 100).toFixed(1) : 'n/a'}</td><td class="good">${esc(s.improvements)}</td><td class="bad">${esc(s.regressions)}</td></tr>`).join('')}</table>
     <h3>Metrics</h3><table><tr><th></th><th>Base</th><th>Comparison</th></tr>
-    ${['latency_mean_s', 'latency_p95_s', 'tokens_mean', 'cost_mean_usd', 'errors'].map(k => `<tr><td>${k}</td><td>${num(c.metrics.base[k], 4)}</td><td>${num(c.metrics.comparison[k], 4)}</td></tr>`).join('')}</table>
-    <h3>Rows, worst change first</h3>${rows.map(r => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0">
+    ${['latency_mean_s', 'latency_p95_s', 'tokens_mean', 'cost_mean_usd', 'errors'].map(k => `<tr><td>${k}</td><td>${metric(k, c.metrics.base[k])}</td><td>${metric(k, c.metrics.comparison[k])}</td></tr>`).join('')}</table>
+    <h3>Rows: regressions first, then the biggest changes</h3>${rows.map(r => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0">
       <div><b>${esc(short(r.input, 160))}</b></div><div>${Object.entries(r.deltas).filter(([, v]) => Math.abs(v) > 1e-9).map(([k, v]) => `<span class="pill ${v > 0 ? 'good' : 'bad'}">${esc(k)} ${v > 0 ? '+' : ''}${Math.round(v * 100)}</span>`).join('') || '<span class="muted">no change</span>'}</div>
       <div class="muted">base</div><pre>${esc(show(r.base_output))}</pre><div class="muted">comparison</div><pre>${esc(show(r.comparison_output))}</pre></div>`).join('')}`;
 }

@@ -21,6 +21,7 @@ from . import report as R
 from .datasets import Dataset
 from .evals import compare, format_summary
 from .store import get_store
+from . import __version__
 
 TEMPLATE = """# Cerebrotrust project settings. Reviewed like code; checked by `cerebro gate`.
 
@@ -64,9 +65,41 @@ sample_rate = 1.0
 """
 
 
+class UsageError(Exception):
+    """A problem the user can fix; printed without a traceback, exit code 2."""
+
+
 def _project(args: argparse.Namespace, cfg: dict) -> str:
-    return (getattr(args, "project", None) or (cfg.get("project") or {}).get("name")
-            or os.environ.get("CEREBRO_PROJECT") or "default")
+    """The project a command works on.
+
+    Order: ``--project``, ``[project] name`` in cerebrotrust.toml,
+    ``$CEREBRO_PROJECT``. With none of those, a store that holds exactly one
+    project uses it; a store with several is an error that lists them, so a
+    command never reports silent zeros on a project nobody asked for.
+    """
+    explicit = (getattr(args, "project", None) or (cfg.get("project") or {}).get("name")
+                or os.environ.get("CEREBRO_PROJECT"))
+    if explicit:
+        return explicit
+    projects = get_store().projects()
+    if len(projects) == 1:
+        return projects[0]
+    if not projects or "default" in projects:
+        return "default"
+    raise UsageError(
+        "this store holds several projects and none was chosen: " + ", ".join(projects)
+        + ". Pass --project NAME, set CEREBRO_PROJECT, or run from a folder whose "
+        "cerebrotrust.toml names the project.")
+
+
+def _where(project: str) -> str:
+    """Names what a command looked at, for empty results."""
+    store = get_store()
+    others = [p for p in store.projects() if p != project]
+    line = f"project '{project}' in {store.path}"
+    if others:
+        line += f" (other projects in this store: {', '.join(others)}; choose one with --project)"
+    return line
 
 
 def _print(data, as_json: bool) -> None:
@@ -108,10 +141,13 @@ def cmd_eval(args, cfg) -> int:
 
 
 def cmd_experiments(args, cfg) -> int:
-    exps = get_store().list_experiments(_project(args, cfg))
+    project = _project(args, cfg)
+    exps = get_store().list_experiments(project)
     if args.json:
         _print(exps, True)
         return 0
+    if not exps:
+        print(f"No experiments in {_where(project)}.", file=sys.stderr)
     for e in exps:
         s = e.get("summary") or {}
         scores = "  ".join(f"{k}={v['mean'] * 100:.0f}%" for k, v in (s.get("scores") or {}).items()
@@ -119,6 +155,16 @@ def cmd_experiments(args, cfg) -> int:
         grade = (s.get("comparison") or {}).get("grade", "")
         print(f"{e['id'][:10]}  {e['name']:<28} cases={s.get('cases', s.get('rows', '?')):<4} {scores}  {grade}")
     return 0
+
+
+def _metric(name: str, value) -> str:
+    if value is None:
+        return "unknown"
+    if name == "cost_mean_usd":
+        return f"${value:.3g}"
+    if name == "errors":
+        return str(value)
+    return f"{value:.1f}" if name == "tokens_mean" else f"{value:.4f}"
 
 
 def cmd_compare(args, cfg) -> int:
@@ -144,7 +190,7 @@ def cmd_compare(args, cfg) -> int:
             print(f"    NEW FAILURE {row['row_key']}: {', '.join(row['comparison_failed']) or 'error'}")
     a, b = c["metrics"]["base"], c["metrics"]["comparison"]
     for k in ("latency_mean_s", "latency_p95_s", "tokens_mean", "cost_mean_usd", "errors"):
-        print(f"  {k:<28} {a[k]!s:>12} -> {b[k]!s}")
+        print(f"  {k:<28} {_metric(k, a[k]):>12} -> {_metric(k, b[k])}")
     return 0
 
 
@@ -194,12 +240,20 @@ def cmd_patterns(args, cfg) -> int:
             print("experiment not found", file=sys.stderr)
             return 2
         exp_id = exp["id"]
-    findings = P.run(store, _project(args, cfg), experiment_id=exp_id, threshold=args.threshold)
+    project = _project(args, cfg)
+    findings = P.run(store, project, experiment_id=exp_id, threshold=args.threshold)
     if args.json:
         _print(findings, True)
         return 0
     if not findings:
-        print("No recurring failure pattern found (only scored rows are considered).")
+        scope = "experiment" if exp_id else "log"
+        scored = [s for s in store.root_spans(project, source=scope, experiment_id=exp_id, limit=2000)
+                  if s.get("scores") or s.get("error")]
+        if not scored:
+            print(f"No scored rows to look at in {_where(project)}. Patterns need scores: run "
+                  "`cerebro score-logs` on production logs, or pass --experiment.")
+        else:
+            print(f"No recurring failure pattern among {len(scored)} scored rows in {_where(project)}.")
     for f in findings:
         print(f"\n[{f['severity'].upper()}] {f['title']}  ({f['count']} rows, {f['share'] * 100:.0f}%)")
         print("  " + f["brief"].split("\n", 2)[-1].replace("\n", "\n  "))
@@ -212,8 +266,14 @@ def cmd_score_logs(args, cfg) -> int:
         print("no scorers given (use --scorers or [online] scorers in cerebrotrust.toml)", file=sys.stderr)
         return 2
     rate = args.sample_rate if args.sample_rate is not None else (cfg.get("online") or {}).get("sample_rate", 1.0)
-    res = online.score_logs(get_store(), _project(args, cfg), specs, args.limit, rate)
+    project = _project(args, cfg)
+    res = online.score_logs(get_store(), project, specs, args.limit, rate)
     print(json.dumps(res))
+    if not res.get("scored"):
+        logs = len(get_store().root_spans(project, source="log", limit=args.limit))
+        why = (f"all {logs} logged requests already carry these scores" if logs
+               else "there are no logged requests")
+        print(f"Nothing scored: {why} in {_where(project)}.", file=sys.stderr)
     return 0
 
 
@@ -221,6 +281,8 @@ def cmd_datasets(args, cfg) -> int:
     store = get_store()
     project = _project(args, cfg)
     if args.action == "list":
+        if not store.list_datasets(project):
+            print(f"No datasets in {_where(project)}.", file=sys.stderr)
         for d in store.list_datasets(project):
             print(f"{d['name']:<24} version={d['version']}  {d.get('description') or ''}")
         return 0
@@ -350,6 +412,11 @@ def cmd_mcp(args, cfg) -> int:
     return 0
 
 
+def cmd_demo(args, cfg) -> int:
+    from . import demo
+    return demo.run(Path(args.dir), serve=args.serve, port=args.port, force=args.force)
+
+
 def cmd_skills(args, cfg) -> int:
     from . import skills as K
     skills = K.load_all()
@@ -407,6 +474,7 @@ def cmd_watch(args, cfg) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="cerebro", description="Observability and evals for AI apps.")
+    p.add_argument("--version", action="version", version=f"cerebrotrust {__version__}")
     p.add_argument("--db", help="store path (default $CEREBRO_DB or ./.cerebrotrust/cerebro.db)")
     p.add_argument("--config", help="cerebrotrust.toml path (default: search upward)")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -520,6 +588,13 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("mcp", help="MCP server over stdio for agents")
     s.set_defaults(fn=cmd_mcp)
 
+    s = sub.add_parser("demo", help="copy the offline Larkspur demo into a folder and run it")
+    s.add_argument("dir", nargs="?", default="cerebrotrust-demo")
+    s.add_argument("--serve", action="store_true", help="open the viewer on the result")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--force", action="store_true", help="overwrite demo files in an existing folder")
+    s.set_defaults(fn=cmd_demo)
+
     s = sub.add_parser("skills", help="list, show or publish the agent skills")
     s.add_argument("action", choices=["list", "show", "index", "export"])
     s.add_argument("name", nargs="?")
@@ -563,7 +638,11 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["CEREBRO_DB"] = args.db
         get_store(args.db)
     cfg = X.load_config(args.config) if (args.config or X.find_config()) else {}
-    return args.fn(args, cfg)
+    try:
+        return args.fn(args, cfg)
+    except UsageError as e:
+        print(f"cerebro: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -6,7 +6,10 @@ is wrong or whether a bigger model would be worth the cost. That is the
 situation an FDE walks into.
 
 ```
-python demo/run_demo.py
+cerebro demo                     # from an installed package: copies this folder to ./cerebrotrust-demo and runs it
+cd cerebrotrust-demo && cerebro serve
+
+python demo/run_demo.py          # from a checkout
 python -m cerebrotrust --db demo/.cerebrotrust/cerebro.db serve     # browse the results
 ```
 

@@ -14,8 +14,9 @@ same files reach an agent three ways, so there is one copy to keep right:
 - **Claude Code**: the repo is a plugin and a plugin marketplace
   (``.claude-plugin/``), so ``/plugin marketplace add`` installs them.
 
-Skills ship with the repository, not inside the wheel. They are looked up in
-``$CEREBRO_SKILLS_DIR``, then ``skills/`` next to the package.
+Skills ship with the repository and inside the wheel. They are looked up in
+``$CEREBRO_SKILLS_DIR``, then ``skills/`` next to the package, then the copy
+shipped in the wheel (``cerebrotrust/_skills``).
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ def skills_dir() -> Path | None:
     env = os.environ.get("CEREBRO_SKILLS_DIR")
     candidates = [Path(env)] if env else []
     here = Path(__file__).resolve().parent
-    candidates += [here / "skills", here.parent / "skills"]
+    candidates += [here / "skills", here.parent / "skills", here / "_skills"]  # _skills: in the wheel
     for c in candidates:
         if c.is_dir():
             return c
