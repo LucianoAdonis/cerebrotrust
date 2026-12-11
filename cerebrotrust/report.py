@@ -140,7 +140,7 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
             "checks": checks, "gate_passed": X.gate_passed(checks) if checks else None,
             "critical": critical, "base_summary": (base or {}).get("summary") or {},
             "findings": findings, "judges": judges, "models": models, "notable_rows": notable,
-            "gaps": gaps, "generated": dt.datetime.now().isoformat(timespec="seconds")}
+            "gaps": gaps, "generated": _now_stamp()}
 
 
 def _under_test(r: dict) -> str:
@@ -185,6 +185,26 @@ def verdict(r: dict) -> str:
     return lead + body
 
 
+def _now_stamp() -> str:
+    """Local time with its UTC offset, so a report read elsewhere is not ambiguous."""
+    now = dt.datetime.now().astimezone()
+    off = now.strftime("%z")
+    off = f"UTC{off[:3]}:{off[3:]}" if off not in ("+0000", "-0000") else "UTC"
+    name = now.tzname() or ""
+    return now.strftime("%Y-%m-%d %H:%M:%S ") + off + (
+        f" ({name})" if name and name != "UTC" and not name[0] in "+-" else "")
+
+
+def _lat(comp: dict, which: str, v) -> str:
+    """A latency cell; a recorded run's figure is a person's handle time, so say so."""
+    out = _num(v, "s")
+    return out + " handle time" if v is not None and comp[which].get("recorded") else out
+
+
+def _lat_name(exp: dict) -> str:
+    return "Handle time" if (exp.get("metadata") or {}).get("recorded") else "Latency"
+
+
 # ---------------------------------------------------------------- markdown
 def to_markdown(r: dict) -> str:
     exp, s, comp = r["experiment"], r["summary"], r["comparison"]
@@ -210,15 +230,15 @@ def to_markdown(r: dict) -> str:
     if comp:
         a, b = comp["metrics"]["base"], comp["metrics"]["comparison"]
         out += [f"| Metric | {comp['base']['name']} | {exp['name']} |", "|---|---|---|",
-                f"| Latency mean | {_num(a['latency_mean_s'], 's')} | {_num(b['latency_mean_s'], 's')} |",
-                f"| Latency p95 | {_num(a['latency_p95_s'], 's')} | {_num(b['latency_p95_s'], 's')} |",
+                f"| Latency mean | {_lat(comp, 'base', a['latency_mean_s'])} | {_lat(comp, 'comparison', b['latency_mean_s'])} |",
+                f"| Latency p95 | {_lat(comp, 'base', a['latency_p95_s'])} | {_lat(comp, 'comparison', b['latency_p95_s'])} |",
                 f"| Tokens per row | {_num(a['tokens_mean'])} | {_num(b['tokens_mean'])} |",
                 f"| Cost per row | {_usd(a['cost_mean_usd'])} | {_usd(b['cost_mean_usd'])} |",
                 f"| Errors | {a['errors']} | {b['errors']} |"]
     else:
         out += ["| Metric | Value |", "|---|---|",
                 f"| Rows | {s.get('rows')} |", f"| Errors | {s.get('errors')} |",
-                f"| Latency mean / p95 | {_num(m.get('latency_mean_s'), 's')} / {_num(m.get('latency_p95_s'), 's')} |",
+                f"| {_lat_name(exp)} mean / p95 | {_num(m.get('latency_mean_s'), 's')} / {_num(m.get('latency_p95_s'), 's')} |",
                 f"| Tokens total | {_num(m.get('tokens_total'))} |",
                 f"| Cost total | {_usd(m.get('cost_total_usd'))} |"]
     if r["checks"]:
@@ -360,15 +380,16 @@ def to_html(r: dict) -> str:
     if comp:
         a, b = comp["metrics"]["base"], comp["metrics"]["comparison"]
         h.append(f"<tr><th>Metric</th><th>{_e(comp['base']['name'])}</th><th>{_e(exp['name'])}</th></tr>")
-        for label, ka, fmt in (("Latency mean", "latency_mean_s", "s"), ("Latency p95", "latency_p95_s", "s"),
-                               ("Tokens per row", "tokens_mean", "")):
-            h.append(f"<tr><td>{label}</td><td>{_num(a[ka], fmt)}</td><td>{_num(b[ka], fmt)}</td></tr>")
+        for label, ka in (("Latency mean", "latency_mean_s"), ("Latency p95", "latency_p95_s")):
+            h.append(f"<tr><td>{label}</td><td>{_e(_lat(comp, 'base', a[ka]))}</td>"
+                     f"<td>{_e(_lat(comp, 'comparison', b[ka]))}</td></tr>")
+        h.append(f"<tr><td>Tokens per row</td><td>{_num(a['tokens_mean'])}</td><td>{_num(b['tokens_mean'])}</td></tr>")
         h.append(f"<tr><td>Cost per row</td><td>{_usd(a['cost_mean_usd'])}</td><td>{_usd(b['cost_mean_usd'])}</td></tr>")
         h.append(f"<tr><td>Errors</td><td>{a['errors']}</td><td>{b['errors']}</td></tr>")
     else:
         for label, val in (("Rows", s.get("rows")), ("Errors", s.get("errors")),
-                           ("Latency mean", _num(m.get("latency_mean_s"), "s")),
-                           ("Latency p95", _num(m.get("latency_p95_s"), "s")),
+                           (f"{_lat_name(exp)} mean", _num(m.get("latency_mean_s"), "s")),
+                           (f"{_lat_name(exp)} p95", _num(m.get("latency_p95_s"), "s")),
                            ("Tokens total", m.get("tokens_total")), ("Cost total", _usd(m.get("cost_total_usd")))):
             h.append(f"<tr><td>{label}</td><td>{_e(val)}</td></tr>")
     h.append("</table>")

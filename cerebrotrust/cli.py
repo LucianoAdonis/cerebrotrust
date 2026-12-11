@@ -191,6 +191,10 @@ def cmd_compare(args, cfg) -> int:
     a, b = c["metrics"]["base"], c["metrics"]["comparison"]
     for k in ("latency_mean_s", "latency_p95_s", "tokens_mean", "cost_mean_usd", "errors"):
         print(f"  {k:<28} {_metric(k, a[k]):>12} -> {_metric(k, b[k])}")
+    for side in ("base", "comparison"):
+        if c[side].get("recorded"):
+            print(f"  note: {c[side]['name']} is recorded answers; its latency is a person's handle "
+                  "time per case, not a model response time")
     return 0
 
 

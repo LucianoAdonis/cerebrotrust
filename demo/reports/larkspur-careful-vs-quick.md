@@ -1,6 +1,6 @@
 # Evaluation report: larkspur-careful
 
-Project `larkspur-support` · generated 2026-12-11T11:37:04
+Project `larkspur-support` · generated 2026-12-11 19:15:10 UTC
 
 **Verdict:** larkspur-careful is better than larkspur-quick on the measured scores, and it meets every agreed expectation.
 
@@ -20,8 +20,8 @@ Project `larkspur-support` · generated 2026-12-11T11:37:04
 
 | Metric | larkspur-quick | larkspur-careful |
 |---|---|---|
-| Latency mean | 0.04213s | 0.1378s |
-| Latency p95 | 0.05343s | 0.1667s |
+| Latency mean | 0.03962s | 0.1368s |
+| Latency p95 | 0.04706s | 0.1645s |
 | Tokens per row | 303.5 | 328.3 |
 | Cost per row | $0.00004 | $0.00114 |
 | Errors | 0 | 0 |
@@ -32,7 +32,7 @@ Project `larkspur-support` · generated 2026-12-11T11:37:04
 |---|---|---|---|---|
 | min_rows | PASS | 24 | 20 |  |
 | max_error_rate | PASS | 0 | 0.0 |  |
-| latency_p95_s | PASS | 0.1659 | 0.5 |  |
+| latency_p95_s | PASS | 0.1641 | 0.5 |  |
 | cost_mean_usd | PASS | 0.001135 | 0.002 |  |
 | score:must_include | PASS | 0.9375 | 0.85 |  |
 | score:must_not_include | PASS | 1 | 1.0 | scored on 5 of 24 rows |
@@ -68,7 +68,7 @@ Against larkspur-quick: 0 newly failing, 2 fixed.
 Inputs often mention: shipping
 Scorers most often flagged: 'Account Settings' (1), 'prepaid label' (1)
 
-Evidence spans: 3baab6a45650, 471f8ea0655b
+Evidence spans: b69ef733e773, 17dcae1a7bb2
 
 Suggested next step: Required facts are missing. Check whether retrieval returns the right document for these inputs, then whether the prompt tells the model to use it.
 
@@ -79,7 +79,7 @@ Before changing anything, read the evidence traces. After a change, re-run the e
 2 rows (8% of the sample) fail cites_policy. Severity: medium.
 Inputs often mention: order
 
-Evidence spans: 13463c18b127, 3ccab84bd5d4
+Evidence spans: 115f217fdf47, 4e85710d0f26
 
 Suggested next step: Rows fail 'cites_policy'. Read three evidence traces before changing anything.
 
@@ -112,7 +112,7 @@ Before changing anything, read the evidence traces. After a change, re-run the e
 - Dataset version: 35
 - Answers under test: models larkspur-careful
 - Judges: mock:judge
-- Git: fc70630955ac
+- Git: b4836dfcce1e (uncommitted changes)
 
 ## What this report does not show
 

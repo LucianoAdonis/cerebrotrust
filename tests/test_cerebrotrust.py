@@ -355,6 +355,24 @@ class BaselineTests(Base):
         self.assertIn("Baseline team: Answers were recorded from human", md)
         hm = report.to_markdown(report.build(self.store, h.id))
         self.assertIn("recorded answers from human", hm)
+        # a person's handle time is labelled, never shown as if it were model latency
+        self.assertTrue(c["base"]["recorded"])
+        self.assertFalse(c["comparison"]["recorded"])
+        self.assertIn("s handle time |", md)
+        self.assertIn("Handle time mean / p95", hm)
+        self.assertNotIn("handle time", report.to_markdown(report.build(self.store, model.id)))
+
+    def test_report_timestamp_has_time_zone(self):
+        stamp = report._now_stamp()
+        self.assertRegex(stamp, r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC([+-]\d\d:\d\d)?( \(\w+\))?$")
+
+    def test_viewer_labels_compare_checkboxes_and_shows_critical_cases(self):
+        ui = (Path(ct.__file__).parent / "ui.html").read_text()
+        boxes = re.findall(r"<input type=\"checkbox\"[^>]*>", ui)
+        self.assertTrue(boxes)
+        self.assertTrue(all("aria-label=" in b for b in boxes))
+        self.assertIn("newly failing", ui)
+        self.assertIn("handle time", ui)
 
     def test_import_outputs_cli(self):
         ds = ct.Dataset("test", "golden", self.store)

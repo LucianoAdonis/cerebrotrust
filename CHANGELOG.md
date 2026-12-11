@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Rough edges from a first run on a stock Mac.
+
+- README and site: Mac users get a line on installing Python 3.12 and a
+  virtual environment, since the system Python is 3.9.
+- Viewer compare: shows critical cases ("N newly failing, M fixed") with the
+  cases themselves, as the CLI does.
+- Recorded (human) baselines: latency is labelled "handle time" in the viewer,
+  the CLI compare and reports, so 543.5s next to 0.16s does not read as a bug.
+- Viewer: compare checkboxes have an accessible name ("Compare <experiment>").
+- Reports: the generated timestamp carries its UTC offset and zone name.
+
 ## 0.2.0 (2026-12-11)
 
 Fixes from the 2026-12-10 teardown, then sales readiness.
