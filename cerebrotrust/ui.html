@@ -33,12 +33,15 @@ h2{font-size:16px;margin:4px 0 10px}h3{font-size:13px;margin:14px 0 4px;color:va
 <main><div class="list" id="list"></div><div class="detail" id="detail"><div class="empty">Select a row.</div></div></main>
 <script>
 const $ = s => document.querySelector(s);
-const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+// Every value from the store is data from an observed app, or from anything that can reach the
+// collector: escape ALL of it, in text and in attributes, including ids and numbers.
+const esc = v => String(v ?? '').replace(/[&<>"'`]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','`':'&#96;'}[c]));
+const enc = v => encodeURIComponent(String(v ?? ''));
 const show = v => typeof v === 'string' ? v : JSON.stringify(v, null, 2);
 const short = (v, n=90) => { const t = v == null ? '' : (typeof v === 'string' ? v : JSON.stringify(v)); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const pct = v => v == null ? 'n/a' : (v * 100).toFixed(1) + '%';
 const num = (v, d=3) => v == null ? 'n/a' : (+v).toFixed(d);
-const api = async (p, opt) => { const r = await fetch(p, opt); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
+const api = async (p, opt) => { const r = await fetch(p, {...(opt || {}), headers: {'content-type': 'application/json', ...((opt || {}).headers || {})}}); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
 const TABS = ['Logs', 'Experiments', 'Datasets', 'Patterns', 'SQL'];
 let tab = 'Logs', project = null, pick = [];
 
@@ -68,7 +71,7 @@ async function logs() {
   const rows = await api(`/api/logs?project=${encodeURIComponent(project)}`);
   if (!rows.length) { $('#list').innerHTML = '<div class="empty">No logs yet. Run your app with tracing or through <code>cerebro proxy</code>.</div>'; return; }
   $('#list').innerHTML = `<table><tr><th>When</th><th>Name</th><th>Input</th><th>Latency</th><th>Scores</th></tr>` +
-    rows.map(r => `<tr class="click" data-t="${r.trace_id}"><td class="muted">${new Date(r.created * 1000).toLocaleTimeString()}</td>
+    rows.map(r => `<tr class="click" data-t="${esc(r.trace_id)}"><td class="muted">${new Date(r.created * 1000).toLocaleTimeString()}</td>
       <td>${esc(r.name)}${r.error ? ' <span class="pill bad">error</span>' : ''}</td><td class="trunc">${esc(short(r.input))}</td>
       <td>${num((r.metrics || {}).latency_s, 2)}s</td><td>${scoreCells(r.scores)}</td></tr>`).join('') + '</table>';
   $('#list').onclick = e => { const tr = e.target.closest('tr[data-t]'); if (tr) { selRow(tr); trace(tr.dataset.t); } };
@@ -77,14 +80,14 @@ async function logs() {
 function selRow(tr) { document.querySelectorAll('tr.sel').forEach(x => x.classList.remove('sel')); tr.classList.add('sel'); }
 
 async function trace(id, focus) {
-  const spans = await api(`/api/trace/${id}`);
+  const spans = await api(`/api/trace/${enc(id)}`);
   const kids = {}; spans.forEach(s => (kids[s.parent_id || 'root'] ||= []).push(s));
   const lines = []; const walk = (pid, d) => (kids[pid] || []).forEach(s => { lines.push([s, d]); walk(s.id, d + 1); });
   walk('root', 0);
   const pickSpan = s => {
     const m = s.metrics || {};
     $('#span').innerHTML = `<h2>${esc(s.name)} <span class="pill">${esc(s.span_type)}</span></h2>
-      <div class="muted">${num(m.latency_s, 3)}s${m.tokens != null ? ` · ${m.tokens} tokens` : ''}${m.cost_usd != null ? ` · $${(+m.cost_usd).toFixed(6)}` : ''}${(s.metadata || {}).model ? ' · ' + esc(s.metadata.model) : ''}</div>
+      <div class="muted">${num(m.latency_s, 3)}s${m.tokens != null ? ` · ${esc(m.tokens)} tokens` : ''}${m.cost_usd != null ? ` · $${(+m.cost_usd).toFixed(6)}` : ''}${(s.metadata || {}).model ? ' · ' + esc(s.metadata.model) : ''}</div>
       ${s.error ? `<h3>Error</h3><pre class="bad">${esc(s.error)}</pre>` : ''}
       ${s.scores ? `<h3>Scores</h3><div>${scoreCells(s.scores)}</div>` : ''}
       <h3>Input</h3><pre>${esc(show(s.input))}</pre><h3>Output</h3><pre>${esc(show(s.output))}</pre>
@@ -113,10 +116,10 @@ async function experiments() {
   $('#list').innerHTML = `<div style="padding:8px 10px" class="muted">Click a row to open it. Tick two to compare (first ticked is the baseline).</div>
     <table><tr><th></th><th>Experiment</th><th>Rows</th><th>Scores</th><th>p95</th><th>vs base</th></tr>` +
     exps.map(e => { const s = e.summary || {}; const c = s.comparison;
-      return `<tr class="click" data-e="${e.id}"><td><input type="checkbox" data-c="${e.id}"></td><td>${esc(e.name)}<div class="muted">${new Date(e.created * 1000).toLocaleString()}</div></td>
-      <td>${s.rows ?? ''}${s.errors ? ` <span class="pill bad">${s.errors} err</span>` : ''}</td>
+      return `<tr class="click" data-e="${esc(e.id)}"><td><input type="checkbox" data-c="${esc(e.id)}"></td><td>${esc(e.name)}<div class="muted">${new Date(e.created * 1000).toLocaleString()}</div></td>
+      <td>${esc(s.rows ?? '')}${s.errors ? ` <span class="pill bad">${esc(s.errors)} err</span>` : ''}</td>
       <td>${Object.entries(s.scores || {}).map(([k, v]) => `<span class="pill">${esc(k)} ${pct(v.mean)}</span>`).join('')}</td>
-      <td>${num((s.metrics || {}).latency_p95_s, 2)}s</td><td>${c ? `<span class="pill ${c.grade === 'improvement' ? 'good' : c.grade === 'regression' ? 'bad' : 'warn'}">${c.grade}</span>` : ''}</td></tr>`; }).join('') + '</table>';
+      <td>${num((s.metrics || {}).latency_p95_s, 2)}s</td><td>${c ? `<span class="pill ${c.grade === 'improvement' ? 'good' : c.grade === 'regression' ? 'bad' : 'warn'}">${esc(c.grade)}</span>` : ''}</td></tr>`; }).join('') + '</table>';
   $('#list').onclick = async e => {
     if (e.target.dataset.c) { const id = e.target.dataset.c; pick = e.target.checked ? [...pick, id] : pick.filter(x => x !== id);
       if (pick.length === 2) compareView(pick[0], pick[1]); return; }
@@ -124,22 +127,22 @@ async function experiments() {
 }
 
 async function expView(id) {
-  const {experiment: e, rows} = await api(`/api/experiment/${id}`);
-  $('#detail').innerHTML = `<h2>${esc(e.name)}</h2><div class="muted">${rows.length} rows · <a href="/api/report/${id}" target="_blank">open report</a></div>
-    <table><tr><th>Input</th><th>Output</th><th>Scores</th></tr>${rows.map(r => `<tr class="click" data-t="${r.trace_id}">
+  const {experiment: e, rows} = await api(`/api/experiment/${enc(id)}`);
+  $('#detail').innerHTML = `<h2>${esc(e.name)}</h2><div class="muted">${rows.length} rows · <a href="/api/report/${enc(id)}" target="_blank" rel="noopener">open report</a></div>
+    <table><tr><th>Input</th><th>Output</th><th>Scores</th></tr>${rows.map(r => `<tr class="click" data-t="${esc(r.trace_id)}">
     <td class="trunc">${esc(short(r.input, 60))}</td><td class="trunc">${r.error ? `<span class="bad">${esc(short(r.error, 60))}</span>` : esc(short(r.output, 70))}</td><td>${scoreCells(r.scores)}</td></tr>`).join('')}</table>`;
   $('#detail').onclick = ev => { const tr = ev.target.closest('tr[data-t]'); if (tr) { $('#detail').onclick = null; trace(tr.dataset.t); } };
 }
 
 async function compareView(a, b) {
-  const c = await api(`/api/compare?base=${a}&comparison=${b}`);
+  const c = await api(`/api/compare?base=${enc(a)}&comparison=${enc(b)}`);
   const rows = c.rows.slice().sort((x, y) => Object.values(x.deltas).reduce((p, q) => p + q, 0) - Object.values(y.deltas).reduce((p, q) => p + q, 0));
-  $('#detail').innerHTML = `<h2>${esc(c.base.name)} → ${esc(c.comparison.name)} <span class="pill">${c.grade}</span></h2>
-    <div class="muted">${c.aligned_rows} aligned rows · <a href="/api/report/${b}?base=${a}" target="_blank">open report</a></div>
+  $('#detail').innerHTML = `<h2>${esc(c.base.name)} → ${esc(c.comparison.name)} <span class="pill">${esc(c.grade)}</span></h2>
+    <div class="muted">${esc(c.aligned_rows)} aligned rows · <a href="/api/report/${enc(b)}?base=${enc(a)}" target="_blank" rel="noopener">open report</a></div>
     <table><tr><th>Score</th><th>Base</th><th>Comparison</th><th>Diff</th><th>95% CI</th><th>Better</th><th>Worse</th></tr>
     ${Object.entries(c.scores).map(([k, s]) => `<tr><td>${esc(k)}</td><td>${pct(s.base)}</td><td>${pct(s.comparison)}</td>
       <td class="${(s.diff || 0) > 0 ? 'good' : (s.diff || 0) < 0 ? 'bad' : ''}">${s.diff == null ? 'n/a' : (s.diff * 100).toFixed(1) + ' pts'}</td>
-      <td class="muted">${s.ci95 ? (s.ci95[0] * 100).toFixed(1) + ' to ' + (s.ci95[1] * 100).toFixed(1) : 'n/a'}</td><td class="good">${s.improvements}</td><td class="bad">${s.regressions}</td></tr>`).join('')}</table>
+      <td class="muted">${s.ci95 ? (s.ci95[0] * 100).toFixed(1) + ' to ' + (s.ci95[1] * 100).toFixed(1) : 'n/a'}</td><td class="good">${esc(s.improvements)}</td><td class="bad">${esc(s.regressions)}</td></tr>`).join('')}</table>
     <h3>Metrics</h3><table><tr><th></th><th>Base</th><th>Comparison</th></tr>
     ${['latency_mean_s', 'latency_p95_s', 'tokens_mean', 'cost_mean_usd', 'errors'].map(k => `<tr><td>${k}</td><td>${num(c.metrics.base[k], 4)}</td><td>${num(c.metrics.comparison[k], 4)}</td></tr>`).join('')}</table>
     <h3>Rows, worst change first</h3>${rows.map(r => `<div style="border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0">
@@ -150,21 +153,21 @@ async function compareView(a, b) {
 async function datasets() {
   const ds = await api(`/api/datasets?project=${encodeURIComponent(project)}`);
   if (!ds.length) { $('#list').innerHTML = '<div class="empty">No datasets yet.</div>'; return; }
-  $('#list').innerHTML = `<table><tr><th>Dataset</th><th>Version</th></tr>${ds.map(d => `<tr class="click" data-n="${esc(d.name)}"><td>${esc(d.name)}<div class="muted">${esc(d.description || '')}</div></td><td>${d.version ?? '–'}</td></tr>`).join('')}</table>`;
+  $('#list').innerHTML = `<table><tr><th>Dataset</th><th>Version</th></tr>${ds.map(d => `<tr class="click" data-n="${esc(d.name)}"><td>${esc(d.name)}<div class="muted">${esc(d.description || '')}</div></td><td>${esc(d.version ?? '–')}</td></tr>`).join('')}</table>`;
   $('#list').onclick = async e => { const tr = e.target.closest('tr[data-n]'); if (!tr) return; selRow(tr);
     const d = await api(`/api/dataset?project=${encodeURIComponent(project)}&name=${encodeURIComponent(tr.dataset.n)}`);
-    $('#detail').innerHTML = `<h2>${esc(tr.dataset.n)}</h2><div class="muted">version ${d.version} · ${d.records.length} records · snapshots: ${d.snapshots.map(s => esc(s.name) + '@' + s.xact).join(', ') || 'none'}</div>
+    $('#detail').innerHTML = `<h2>${esc(tr.dataset.n)}</h2><div class="muted">version ${esc(d.version)} · ${d.records.length} records · snapshots: ${d.snapshots.map(s => esc(s.name) + '@' + esc(s.xact)).join(', ') || 'none'}</div>
       <table><tr><th>Input</th><th>Expected</th><th>Tags</th></tr>${d.records.map(r => `<tr><td>${esc(short(r.input, 120))}</td><td>${esc(short(r.expected, 120))}</td><td>${(r.tags || []).map(t => `<span class="pill">${esc(t)}</span>`).join('')}</td></tr>`).join('')}</table>`; };
 }
 
 async function patternsTab() {
   const exps = await api(`/api/experiments?project=${encodeURIComponent(project)}`);
-  $('#list').innerHTML = `<div style="padding:10px">Scope: <select id="scope"><option value="">production logs</option>${exps.map(e => `<option value="${e.id}">experiment ${esc(e.name)}</option>`).join('')}</select></div><div id="plist"></div>`;
+  $('#list').innerHTML = `<div style="padding:10px">Scope: <select id="scope"><option value="">production logs</option>${exps.map(e => `<option value="${esc(e.id)}">experiment ${esc(e.name)}</option>`).join('')}</select></div><div id="plist"></div>`;
   const load = async () => {
-    const v = $('#scope').value; const f = await api(`/api/patterns?project=${encodeURIComponent(project)}${v ? '&experiment=' + v : ''}`);
-    $('#plist').innerHTML = f.length ? `<table><tr><th>Finding</th><th>Rows</th><th>Severity</th></tr>${f.map((x, i) => `<tr class="click" data-i="${i}"><td>${esc(x.title)}</td><td>${x.count} (${Math.round(x.share * 100)}%)</td><td class="${x.severity === 'high' ? 'bad' : x.severity === 'medium' ? 'warn' : 'muted'}">${x.severity}</td></tr>`).join('')}</table>` : '<div class="empty">No recurring failure found in this scope (scored rows only).</div>';
+    const v = $('#scope').value; const f = await api(`/api/patterns?project=${encodeURIComponent(project)}${v ? '&experiment=' + enc(v) : ''}`);
+    $('#plist').innerHTML = f.length ? `<table><tr><th>Finding</th><th>Rows</th><th>Severity</th></tr>${f.map((x, i) => `<tr class="click" data-i="${i}"><td>${esc(x.title)}</td><td>${esc(x.count)} (${Math.round(x.share * 100)}%)</td><td class="${x.severity === 'high' ? 'bad' : x.severity === 'medium' ? 'warn' : 'muted'}">${esc(x.severity)}</td></tr>`).join('')}</table>` : '<div class="empty">No recurring failure found in this scope (scored rows only).</div>';
     $('#plist').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; selRow(tr); const x = f[+tr.dataset.i];
-      $('#detail').innerHTML = `<h2>${esc(x.title)}</h2><h3>Brief (copy for an agent)</h3><pre>${esc(x.brief)}</pre><h3>Evidence</h3>${x.evidence.map(ev => `<div class="click" style="cursor:pointer;margin:6px 0" data-t="${ev.trace_id}"><b>${esc(short(ev.input, 140))}</b><pre>${esc(short(ev.output, 400))}</pre></div>`).join('')}`;
+      $('#detail').innerHTML = `<h2>${esc(x.title)}</h2><h3>Brief (copy for an agent)</h3><pre>${esc(x.brief)}</pre><h3>Evidence</h3>${x.evidence.map(ev => `<div class="click" style="cursor:pointer;margin:6px 0" data-t="${esc(ev.trace_id)}"><b>${esc(short(ev.input, 140))}</b><pre>${esc(short(ev.output, 400))}</pre></div>`).join('')}`;
       $('#detail').onclick = ev => { const el = ev.target.closest('[data-t]'); if (el) { $('#detail').onclick = null; trace(el.dataset.t); } }; };
   };
   $('#scope').onchange = load; load();
@@ -174,7 +177,7 @@ function sql() {
   $('#list').innerHTML = `<div style="padding:12px"><textarea id="q" rows="9" style="width:100%;font-family:ui-monospace,monospace">SELECT name, json_extract(metadata, '$.model') AS model,
   COUNT(*) AS calls, ROUND(AVG(json_extract(metrics, '$.latency_s')), 3) AS latency_s,
   SUM(json_extract(metrics, '$.tokens')) AS tokens
-FROM spans WHERE project = '${project}' AND span_type = 'llm'
+FROM spans WHERE project = '${esc(String(project).replace(/'/g, "''"))}' AND span_type = 'llm'
 GROUP BY 1, 2 ORDER BY calls DESC</textarea><button class="act" id="run">Run (read-only)</button>
 <p class="muted">Tables: spans, experiments, datasets, dataset_events, dataset_snapshots, feedback, pattern_runs. JSON columns are queryable with json_extract.</p></div>`;
   $('#run').onclick = async () => { try { const rows = await api('/api/sql', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({sql: $('#q').value})});

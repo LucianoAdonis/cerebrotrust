@@ -82,7 +82,8 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
         notable = [r for r in notable if any(abs(d) > 1e-9 for d in r["deltas"].values())]
 
     gaps = []
-    cases = summary.get("cases", summary.get("rows", 0))
+    rows = summary.get("rows", 0)
+    cases = summary.get("cases", rows)
     if cases < 30:
         gaps.append(f"Small sample: {cases} cases. Differences of a few points can be noise; "
                     "read the 95% intervals before acting on a diff.")
@@ -95,9 +96,24 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
     if any(m.startswith("mock:") for m in models):
         gaps.append("The system under test used mock models. Numbers describe the simulation, "
                     "not a real model.")
+    errors = summary.get("errors") or 0
+    if errors:
+        gaps.append(f"{errors} of {rows} rows raised an error and were not scored. Score means "
+                    f"cover only the {rows - errors} rows that ran; an error is not a pass.")
+    no_calls = summary.get("rows_without_model_calls")
+    if no_calls is None and rows:  # summaries stored by older versions
+        no_calls = rows if not summary.get("metrics", {}).get("llm_calls_total") else 0
+    if no_calls and no_calls == rows:
+        gaps.append("No model call was traced in any row, so tokens and cost were not measured. "
+                    "If the system under test calls a model, those calls are not instrumented "
+                    "(see the cerebrotrust-instrument skill).")
+    elif no_calls:
+        gaps.append(f"{no_calls} of {rows} rows made no traced model call; they add nothing to "
+                    "token and cost totals.")
     if summary.get("metrics", {}).get("cost_total_usd") is None:
-        gaps.append("Cost is unknown for at least one model (no price configured), so cost "
-                    "totals are not shown.")
+        gaps.append("Cost is unknown: either no model call was traced, a call had no token "
+                    "usage (for example a stream without a usage event), or a model has no "
+                    "configured price. Unknown cost is not shown as $0.")
     split = (exp.get("metadata") or {}).get("split")
     if split == "dev":
         gaps.append("Scored on the dev split only. The held-out split was not run, so a gain "
@@ -148,7 +164,13 @@ def verdict(r: dict) -> str:
         failed = [c["check"] for c in r["checks"] if c["status"] == "fail"]
         parts.append("it meets every agreed expectation" if r["gate_passed"] else
                      f"it misses {len(failed)} agreed expectation(s): {', '.join(failed)}")
-    return (", and ".join(parts) + ".") if parts else "No baseline or expectations to judge against."
+    s = r.get("summary") or {}
+    lead = ""
+    if s.get("errors"):
+        lead = (f"{s['errors']} of {s.get('rows')} rows failed with an error and were not scored, "
+                "so the scores below describe only the rows that ran. ")
+    body = (", and ".join(parts) + ".") if parts else "No baseline or expectations to judge against."
+    return lead + body[0].upper() + body[1:] if lead else body
 
 
 # ---------------------------------------------------------------- markdown
@@ -185,7 +207,7 @@ def to_markdown(r: dict) -> str:
         out += ["| Metric | Value |", "|---|---|",
                 f"| Rows | {s.get('rows')} |", f"| Errors | {s.get('errors')} |",
                 f"| Latency mean / p95 | {_num(m.get('latency_mean_s'), 's')} / {_num(m.get('latency_p95_s'), 's')} |",
-                f"| Tokens total | {m.get('tokens_total')} |",
+                f"| Tokens total | {_num(m.get('tokens_total'))} |",
                 f"| Cost total | {_usd(m.get('cost_total_usd'))} |"]
     if r["checks"]:
         out += ["", "## Agreed expectations", "",
@@ -293,7 +315,12 @@ def _delta_cls(v: float | None) -> str:
 
 def to_html(r: dict) -> str:
     exp, s, comp = r["experiment"], r["summary"], r["comparison"]
-    h = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' "
+    h = [f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
+         # Reports quote outputs of the app under test; even if escaping ever
+         # missed a spot, nothing in a report may run script or load a URL.
+         "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; "
+         "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'\">"
+         f"<meta name='viewport' "
          f"content='width=device-width,initial-scale=1'><title>Report: {_e(exp['name'])}</title>"
          f"<style>{_CSS}</style></head><body>",
          f"<h1>Evaluation report: {_e(exp['name'])}</h1>",

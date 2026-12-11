@@ -8,12 +8,28 @@
 
 Binds to 127.0.0.1 by default. Set ``CEREBRO_INGEST_TOKEN`` to require
 ``Authorization: Bearer <token>`` on ingest and feedback when you bind wider.
+
+Browser safety. The store holds a client's prompts, and anything a web page
+can send to localhost is untrusted, so:
+
+- every POST must be ``content-type: application/json``. A web page cannot
+  send that cross-site without a CORS preflight, which this server never
+  grants, so a page the analyst visits cannot plant spans or run SQL;
+- a request whose ``Origin`` is not this server is refused (403);
+- a request whose ``Host`` is not a loopback name (or the bound host, or one
+  listed in ``CEREBRO_ALLOWED_HOSTS``) is refused, which blocks DNS
+  rebinding against the read API;
+- the viewer and reports are served with a Content-Security-Policy that
+  allows only the viewer's own script, so injected markup cannot run.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
+import re
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +45,25 @@ from .expectations import load_config
 from .store import Store, new_id
 
 UI = (Path(__file__).parent / "ui.html")
+LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+              "form-action 'none'; frame-ancestors 'none'")
+
+
+def _ui_csp(html_text: str) -> str:
+    """CSP for the viewer: only its own inline script (by hash) may run."""
+    hashes = " ".join(
+        "'sha256-" + base64.b64encode(hashlib.sha256(m.encode()).digest()).decode() + "'"
+        for m in re.findall(r"<script>(.*?)</script>", html_text, re.S))
+    return (f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
+            "frame-ancestors 'none'")
+
+
+def _security_headers(handler: BaseHTTPRequestHandler) -> None:
+    handler.send_header("x-content-type-options", "nosniff")
+    handler.send_header("referrer-policy", "no-referrer")
+    handler.send_header("cache-control", "no-store")
 
 
 def _json(handler: BaseHTTPRequestHandler, data: Any, status: int = 200) -> None:
@@ -36,18 +71,59 @@ def _json(handler: BaseHTTPRequestHandler, data: Any, status: int = 200) -> None
     handler.send_response(status)
     handler.send_header("content-type", "application/json")
     handler.send_header("content-length", str(len(body)))
+    _security_headers(handler)
     handler.end_headers()
     handler.wfile.write(body)
 
 
-def make_handler(store: Store):
+def _html(handler: BaseHTTPRequestHandler, body: bytes, csp: str) -> None:
+    handler.send_response(200)
+    handler.send_header("content-type", "text/html; charset=utf-8")
+    handler.send_header("content-length", str(len(body)))
+    handler.send_header("content-security-policy", csp)
+    handler.send_header("x-frame-options", "DENY")
+    _security_headers(handler)
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _host_name(value: str) -> str:
+    v = (value or "").strip().lower()
+    if v.startswith("["):
+        return v[: v.find("]") + 1] if "]" in v else v
+    return v.rsplit(":", 1)[0] if v.count(":") == 1 else v
+
+
+def make_handler(store: Store, bind_host: str = "127.0.0.1"):
     token = os.environ.get("CEREBRO_INGEST_TOKEN")
+    extra = {h.strip().lower() for h in os.environ.get("CEREBRO_ALLOWED_HOSTS", "").split(",")
+             if h.strip()}
+    any_host = bind_host in ("0.0.0.0", "::", "") or "*" in extra
+    allowed_hosts = LOOPBACK | {bind_host.lower()} | extra
+    ui_text = UI.read_text(encoding="utf-8")
+    ui_csp = _ui_csp(ui_text)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "cerebro"
 
         def log_message(self, fmt: str, *args: Any) -> None:
             pass
+
+        def _host_ok(self) -> bool:
+            if any_host:
+                return True
+            return _host_name(self.headers.get("host", "")) in allowed_hosts
+
+        def _origin_ok(self) -> bool:
+            origin = self.headers.get("origin")
+            if origin is None:  # not a browser (SDKs, curl, the JS SDK on Node)
+                return True
+            parsed = urllib.parse.urlsplit(origin)
+            return (parsed.scheme in ("http", "https")
+                    and parsed.netloc.lower() == (self.headers.get("host") or "").lower())
+
+        def _refuse(self, status: int, why: str) -> None:
+            _json(self, {"error": why}, status)
 
         def _authorized(self) -> bool:
             if not token:
@@ -62,14 +138,15 @@ def make_handler(store: Store):
             url = urllib.parse.urlsplit(self.path)
             q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
             p = url.path.rstrip("/") or "/"
+            if not self._host_ok():
+                self._refuse(403, "host not allowed (set CEREBRO_ALLOWED_HOSTS to add one)")
+                return
+            if not self._origin_ok():
+                self._refuse(403, "cross-origin request refused")
+                return
             try:
                 if p == "/":
-                    body = UI.read_bytes()
-                    self.send_response(200)
-                    self.send_header("content-type", "text/html; charset=utf-8")
-                    self.send_header("content-length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    _html(self, ui_text.encode(), ui_csp)
                 elif p == "/api/projects":
                     _json(self, store.projects())
                 elif p == "/api/logs":
@@ -97,12 +174,7 @@ def make_handler(store: Store):
                                       save=False))
                 elif p.startswith("/api/report/"):
                     r = R.build(store, p.rsplit("/", 1)[1], q.get("base"), load_config())
-                    body = R.to_html(r).encode()
-                    self.send_response(200)
-                    self.send_header("content-type", "text/html; charset=utf-8")
-                    self.send_header("content-length", str(len(body)))
-                    self.end_headers()
-                    self.wfile.write(body)
+                    _html(self, R.to_html(r).encode(), REPORT_CSP)
                 else:
                     _json(self, {"error": "not found"}, 404)
             except (KeyError, ValueError) as e:
@@ -110,12 +182,24 @@ def make_handler(store: Store):
 
         def do_POST(self) -> None:
             p = urllib.parse.urlsplit(self.path).path.rstrip("/")
+            if not self._host_ok():
+                self._refuse(403, "host not allowed (set CEREBRO_ALLOWED_HOSTS to add one)")
+                return
+            if not self._origin_ok():
+                self._refuse(403, "cross-origin request refused")
+                return
+            ctype = (self.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+            if ctype != "application/json":
+                self._refuse(415, "POST bodies must be sent as content-type: application/json")
+                return
             try:
                 if p == "/v1/spans":
                     if not self._authorized():
                         _json(self, {"error": "unauthorized"}, 401)
                         return
                     spans = self._body().get("spans") or []
+                    if not isinstance(spans, list) or not all(isinstance(x, dict) for x in spans):
+                        raise ValueError("'spans' must be a list of objects")
                     for sp in spans:
                         sp.setdefault("id", new_id())
                         sp.setdefault("trace_id", sp["id"])
@@ -150,4 +234,4 @@ def make_handler(store: Store):
 
 
 def serve(store: Store, port: int = 8765, host: str = "127.0.0.1") -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(store))
+    return ThreadingHTTPServer((host, port), make_handler(store, host))

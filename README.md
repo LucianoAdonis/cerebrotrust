@@ -112,7 +112,28 @@ Any model is a spec string: `anthropic:claude-opus-5-5` (official SDK),
 llama-swap, vLLM, LM Studio at `CEREBRO_LOCAL_URL`), `ollama:<model>`, or
 `mock:<name>` for offline tests. Costs come from a dated price table
 (`cerebrotrust/pricing.py`) overridable in `cerebrotrust.toml`; a model with no
-price shows cost as unknown, never as a guess.
+price shows cost as unknown, never as a guess. Local models are not assumed
+to be free: set `[pricing."local:<model>"]` (to 0 if that is the agreed
+figure) or their cost stays unknown.
+
+Model calls are recorded with their text **and tool calls**, and with token
+usage for streamed calls too (from the stream's usage events), through the
+proxy, the HTTP auto-patch (`urllib`, `httpx` and `httpx2`, sync and async)
+and the SDK wrappers (sync and async clients, `stream=True`,
+`messages.stream()`). An OpenAI-compatible stream carries usage only when the
+request sets `stream_options={"include_usage": true}`; without it tokens and
+cost are recorded as unknown.
+
+Tracing never breaks the traced app: if the store or the collector fails,
+the span is dropped with one warning on stderr and the app's call returns
+normally. Spans sent to `cerebro serve` (`CEREBRO_URL`) go from a background
+thread, so a slow or dead collector does not slow the app either.
+
+`cerebro serve` only accepts POSTs sent as `application/json`, refuses
+requests from other web origins and non-loopback `Host` names (add hosts with
+`CEREBRO_ALLOWED_HOSTS`), and serves the viewer with a strict
+Content-Security-Policy, so a web page open in the analyst's browser cannot
+plant spans or read the store.
 
 ## The demo
 
