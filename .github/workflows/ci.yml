@@ -41,6 +41,7 @@ jobs:
           "$BIN/python" -m pip install dist/*.whl
           mkdir "$RUNNER_TEMP/tour" && cd "$RUNNER_TEMP/tour"
           "$BIN/cerebro" --version
+          "$BIN/cerebro" skills list > /dev/null
           "$BIN/cerebro" demo
           cd cerebrotrust-demo
           "$BIN/cerebro" experiments | grep larkspur-careful
