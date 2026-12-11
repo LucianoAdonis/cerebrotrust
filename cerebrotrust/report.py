@@ -17,7 +17,7 @@ from typing import Any
 
 from . import expectations as X
 from . import patterns as P
-from .evals import compare
+from .evals import SUMMARY_KEYS, compare, critical_changes
 from .store import Store
 
 
@@ -54,8 +54,16 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
     summary = exp.get("summary") or {}
     comp = compare(store, base["id"], exp["id"]) if base else None
     if comp:
-        summary = {**summary, "comparison": {k: comp[k] for k in ("base", "grade", "scores", "metrics")}}
+        summary = {**summary, "comparison": {k: comp[k] for k in SUMMARY_KEYS}}
     cfg = config or {}
+    crit_cfg = (cfg.get("expectations") or {}).get("critical")
+    critical = {"cases": (summary.get("critical") or {}).get("cases", 0),
+                "failing": X.critical_errors(summary, crit_cfg),
+                "scores": (crit_cfg or {}).get("scores"),
+                "new_failures": [], "fixed": []}
+    if comp:
+        critical["new_failures"], critical["fixed"] = critical_changes(
+            comp["critical"]["rows"], critical["scores"])
     checks = X.evaluate(summary, cfg.get("expectations", {})) if cfg.get("expectations") else []
     findings = P.run(store, exp["project"], experiment_id=exp["id"], save=False)
 
@@ -74,9 +82,9 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
         notable = [r for r in notable if any(abs(d) > 1e-9 for d in r["deltas"].values())]
 
     gaps = []
-    rows = summary.get("rows", 0)
-    if rows < 30:
-        gaps.append(f"Small sample: {rows} rows. Differences of a few points can be noise; "
+    cases = summary.get("cases", summary.get("rows", 0))
+    if cases < 30:
+        gaps.append(f"Small sample: {cases} cases. Differences of a few points can be noise; "
                     "read the 95% intervals before acting on a diff.")
     if (exp.get("metadata") or {}).get("trials", 1) == 1:
         gaps.append("One trial per row: run-to-run variance of the models was not measured "
@@ -90,6 +98,13 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
     if summary.get("metrics", {}).get("cost_total_usd") is None:
         gaps.append("Cost is unknown for at least one model (no price configured), so cost "
                     "totals are not shown.")
+    split = (exp.get("metadata") or {}).get("split")
+    if split == "dev":
+        gaps.append("Scored on the dev split only. The held-out split was not run, so a gain "
+                    "here may be tuning to these rows; confirm on split=\"holdout\" before deciding.")
+    if not critical["cases"]:
+        gaps.append("No case is tagged critical, so this report cannot say whether the app makes "
+                    "any of the mistakes it must never make. Tag those cases \"critical\".")
     if not exp.get("dataset_id"):
         gaps.append("The data was not a versioned dataset, so this exact run cannot be "
                     "reproduced from the store alone.")
@@ -105,6 +120,7 @@ def build(store: Store, experiment_ref: str, base_ref: str | None = None,
 
     return {"experiment": exp, "base": base, "summary": summary, "comparison": comp,
             "checks": checks, "gate_passed": X.gate_passed(checks) if checks else None,
+            "critical": critical, "base_summary": (base or {}).get("summary") or {},
             "findings": findings, "judges": judges, "models": models, "notable_rows": notable,
             "gaps": gaps, "generated": dt.datetime.now().isoformat(timespec="seconds")}
 
@@ -121,6 +137,13 @@ def verdict(r: dict) -> str:
                       "tradeoff": f"{r['experiment']['name']} trades some scores for others against "
                                   f"{comp['base']['name']}",
                       "tie": f"{r['experiment']['name']} and {comp['base']['name']} score the same"}[grade])
+        moved = [c for c in comp["scores"].values() if abs(c["diff"] or 0) > 1e-9]
+        if moved and not any(c.get("significant") for c in moved):
+            parts[-1] += (f", though no score difference is clear of noise at "
+                          f"{comp['aligned_rows']} cases (every 95% interval includes zero)")
+        new = r["critical"]["new_failures"]
+        if new:
+            parts.append(f"it fails {len(new)} critical case(s) that {comp['base']['name']} passed")
     if r["gate_passed"] is not None:
         failed = [c["check"] for c in r["checks"] if c["status"] == "fail"]
         parts.append("it meets every agreed expectation" if r["gate_passed"] else
@@ -170,6 +193,7 @@ def to_markdown(r: dict) -> str:
         for c in r["checks"]:
             meas = f"{c['measured']:.4g}" if isinstance(c["measured"], float) else c["measured"]
             out.append(f"| {c['check']} | {c['status'].upper()} | {meas} | {c['limit']} | {c['detail']} |")
+    out += _md_consistency(r) + _md_critical(r)
     out += ["", "## Failure patterns", ""]
     if r["findings"]:
         for f in r["findings"][:5]:
@@ -186,7 +210,8 @@ def to_markdown(r: dict) -> str:
                     f"- Score changes: {deltas}", ""]
     out += ["## Method", "",
             f"- Rows: {s.get('rows')}; trials per row: {(exp.get('metadata') or {}).get('trials', 1)}",
-            f"- Dataset version: {exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned'}",
+            f"- Dataset version: {exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned'}"
+            + (f" (split: {(exp.get('metadata') or {})['split']})" if (exp.get('metadata') or {}).get('split') else ""),
             f"- Models under test: {', '.join(r['models']) or 'not recorded'}",
             f"- Judges: {', '.join(r['judges']) or 'none (code scorers only)'}",
             f"- Git: {(exp.get('git') or {}).get('commit', 'n/a')[:12]}"
@@ -194,6 +219,50 @@ def to_markdown(r: dict) -> str:
             "", "## What this report does not show", ""]
     out += [f"- {g}" for g in r["gaps"]]
     return "\n".join(out) + "\n"
+
+
+def _consistency_rows(r: dict) -> list[tuple[str, Any, Any, Any]]:
+    s, base = r["summary"], r["base_summary"]
+    if (s.get("trials") or 1) < 2:
+        return []
+    base_scores = base.get("scores") or {}
+    return [(n, v.get("pass_at_k"), v.get("pass_hat_k"), (base_scores.get(n) or {}).get("pass_hat_k"))
+            for n, v in (s.get("scores") or {}).items()]
+
+
+def _md_consistency(r: dict) -> list[str]:
+    rows = _consistency_rows(r)
+    if not rows:
+        return []
+    k = r["summary"]["trials"]
+    base = r["comparison"]["base"]["name"] if r["comparison"] else None
+    out = ["", f"## Consistency across {k} trials", "",
+           f"pass@{k}: the case passed in at least one trial. pass^{k}: it passed in every trial, "
+           "which is what a user who asks the same thing again sees.", "",
+           f"| Score | pass@{k} | pass^{k} |" + (f" pass^k in {base} |" if base else ""),
+           "|---|---|---|" + ("---|" if base else "")]
+    for n, at_k, hat_k, b in rows:
+        out.append(f"| {n} | {_pct(at_k)} | {_pct(hat_k)} |" + (f" {_pct(b)} |" if base else ""))
+    return out
+
+
+def _md_critical(r: dict) -> list[str]:
+    c = r["critical"]
+    if not c["cases"]:
+        return []
+    on = f" on {', '.join(c['scores'])}" if c["scores"] else ""
+    out = ["", "## Critical cases", "",
+           f"{len(c['failing'])} of {c['cases']} critical cases fail{on}. A critical case is one "
+           "the app must never get wrong; one failure can outweigh a better average."]
+    if r["comparison"]:
+        out.append(f"Against {r['comparison']['base']['name']}: {len(c['new_failures'])} newly "
+                   f"failing, {len(c['fixed'])} fixed.")
+    if c["failing"]:
+        out += ["", "| Input | Failed | Trial |", "|---|---|---|"]
+        for f in c["failing"]:
+            failed = ", ".join(f["counted"]) or (f.get("error") or "")
+            out.append(f"| {_short(f['input'], 120)} | {failed} | {f['trial']} |")
+    return out
 
 
 # -------------------------------------------------------------------- html
@@ -273,6 +342,7 @@ def to_html(r: dict) -> str:
             h.append(f"<tr><td>{_e(c['check'])}</td><td class='{cls}'>{c['status'].upper()}</td>"
                      f"<td>{_e(meas)}</td><td>{_e(c['limit'])}</td><td>{_e(c['detail'])}</td></tr>")
         h.append("</table>")
+    h += _html_consistency(r) + _html_critical(r)
     h.append("<h2>Failure patterns</h2>")
     if r["findings"]:
         for f in r["findings"][:5]:
@@ -291,7 +361,8 @@ def to_html(r: dict) -> str:
     git = exp.get("git") or {}
     h.append("<h2>Method</h2><ul>"
              f"<li>Rows: {s.get('rows')}; trials per row: {(exp.get('metadata') or {}).get('trials', 1)}</li>"
-             f"<li>Dataset version: {_e(exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned')}</li>"
+             f"<li>Dataset version: {_e(exp.get('dataset_version') if exp.get('dataset_id') else 'not versioned')}"
+             f"{_e(' (split: ' + str((exp.get('metadata') or {})['split']) + ')') if (exp.get('metadata') or {}).get('split') else ''}</li>"
              f"<li>Models under test: {_e(', '.join(r['models']) or 'not recorded')}</li>"
              f"<li>Judges: {_e(', '.join(r['judges']) or 'none (code scorers only)')}</li>"
              f"<li>Git: {_e(git.get('commit', 'n/a')[:12])}{' (uncommitted changes)' if git.get('dirty') else ''}</li></ul>")
@@ -299,3 +370,44 @@ def to_html(r: dict) -> str:
     h += [f"<li>{_e(g)}</li>" for g in r["gaps"]]
     h.append("</ul></body></html>")
     return "\n".join(h)
+
+
+def _html_consistency(r: dict) -> list[str]:
+    rows = _consistency_rows(r)
+    if not rows:
+        return []
+    k = r["summary"]["trials"]
+    base = r["comparison"]["base"]["name"] if r["comparison"] else None
+    h = [f"<h2>Consistency across {k} trials</h2>",
+         f"<p class='muted'>pass@{k}: passed in at least one trial. pass^{k}: passed in every "
+         "trial, which is what a user who asks the same thing again sees.</p>",
+         f"<table><tr><th>Score</th><th>pass@{k}</th><th>pass^{k}</th>"
+         + (f"<th>pass^k in {_e(base)}</th>" if base else "") + "</tr>"]
+    for n, at_k, hat_k, b in rows:
+        h.append(f"<tr><td>{_e(n)}</td><td>{_pct(at_k)}</td><td>{_pct(hat_k)}</td>"
+                 + (f"<td>{_pct(b)}</td>" if base else "") + "</tr>")
+    h.append("</table>")
+    return h
+
+
+def _html_critical(r: dict) -> list[str]:
+    c = r["critical"]
+    if not c["cases"]:
+        return []
+    on = f" on {', '.join(c['scores'])}" if c["scores"] else ""
+    cls = "bad" if c["failing"] else "good"
+    h = ["<h2>Critical cases</h2>",
+         f"<p><b class='{cls}'>{len(c['failing'])} of {c['cases']} critical cases fail{_e(on)}.</b> "
+         "A critical case is one the app must never get wrong; one failure can outweigh a better "
+         "average.</p>"]
+    if r["comparison"]:
+        h.append(f"<p>Against {_e(r['comparison']['base']['name'])}: {len(c['new_failures'])} newly "
+                 f"failing, {len(c['fixed'])} fixed.</p>")
+    if c["failing"]:
+        h.append("<table><tr><th>Input</th><th>Failed</th><th>Trial</th></tr>")
+        for f in c["failing"]:
+            failed = ", ".join(f["counted"]) or (f.get("error") or "")
+            h.append(f"<tr><td>{_e(_short(f['input'], 160))}</td><td class='bad'>{_e(failed)}</td>"
+                     f"<td>{f['trial']}</td></tr>")
+        h.append("</table>")
+    return h

@@ -11,6 +11,13 @@ a stable set while the live dataset keeps growing from production traces.
 
 Record ids default to a hash of the input, so adding the same input twice
 updates the record instead of duplicating it.
+
+Splits keep a held-out set apart from the rows you tune against. Each record
+falls in ``dev`` or ``holdout`` by a hash of its id, so the assignment needs
+no stored state, never moves when the dataset grows, and is the same on every
+machine. Set ``metadata.split`` on a record to pin it by hand. Iterate on
+``ds.view(split="dev")``; run ``ds.view(split="holdout")`` only to confirm,
+because hillclimbing overfits whatever it can see.
 """
 
 from __future__ import annotations
@@ -26,6 +33,20 @@ from .store import Store, get_store
 def stable_key(value: Any) -> str:
     text = json.dumps(value, sort_keys=True, ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+SPLITS = ("dev", "holdout")
+DEFAULT_HOLDOUT = 0.2
+
+
+def split_of(record: dict, holdout: float = DEFAULT_HOLDOUT) -> str:
+    """``metadata.split`` if the record sets one, else ``holdout`` for a stable hash share of ids."""
+    pinned = (record.get("metadata") or {}).get("split")
+    if pinned:
+        return str(pinned)
+    rid = record.get("id") or stable_key(record.get("input"))
+    bucket = int(hashlib.sha256(f"split:{rid}".encode()).hexdigest()[:8], 16) / 0xFFFFFFFF
+    return "holdout" if bucket < holdout else "dev"
 
 
 class Dataset:
@@ -82,7 +103,22 @@ class Dataset:
                 return snap["xact"]
         raise KeyError(f"no snapshot named {version!r} on dataset {self.name}")
 
-    def records(self, version: int | str | None = None) -> list[dict]:
+    def view(self, split: str | None = None, version: int | str | None = None,
+             holdout: float = DEFAULT_HOLDOUT) -> "DatasetView":
+        """A fixed slice to evaluate on: one version (default: the current one), optionally one split."""
+        return DatasetView(self, version, split, holdout)
+
+    def splits(self, version: int | str | None = None,
+               holdout: float = DEFAULT_HOLDOUT) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for r in self.records(version):
+            out.setdefault(split_of(r, holdout), []).append(r["id"])
+        return out
+
+    def records(self, version: int | str | None = None, split: str | None = None,
+                holdout: float = DEFAULT_HOLDOUT) -> list[dict]:
+        if split is not None:
+            return [r for r in self.records(version) if split_of(r, holdout) == split]
         up_to = self.resolve_version(version)
         state: dict[str, dict] = {}
         for ev in self.store.dataset_events(self.id, up_to):
@@ -163,11 +199,36 @@ class Dataset:
         return ids
 
 
+class DatasetView:
+    """One version of a dataset, optionally one split. ``Eval`` records both.
+
+    The version is fixed when the view is made, so rows added while an eval
+    runs (or between a dev run and a holdout run) do not leak in.
+    """
+
+    def __init__(self, dataset: Dataset, version: int | str | None = None,
+                 split: str | None = None, holdout: float = DEFAULT_HOLDOUT):
+        self.dataset = dataset
+        self.id, self.name, self.project = dataset.id, dataset.name, dataset.project
+        self.version = dataset.resolve_version(version) if version is not None else dataset.version
+        self.split = split
+        self.holdout = holdout
+
+    def records(self) -> list[dict]:
+        return self.dataset.records(self.version, split=self.split, holdout=self.holdout)
+
+    def __iter__(self) -> Iterator[dict]:
+        return iter(self.records())
+
+    def __len__(self) -> int:
+        return len(self.records())
+
+
 def load_records(data: Any) -> list[dict]:
-    """Accept a Dataset, a list of dicts, a JSONL path, or a callable returning one of those."""
-    if callable(data) and not isinstance(data, Dataset):
+    """Accept a Dataset or view, a list of dicts, a JSONL path, or a callable returning one of those."""
+    if callable(data) and not isinstance(data, (Dataset, DatasetView)):
         data = data()
-    if isinstance(data, Dataset):
+    if isinstance(data, (Dataset, DatasetView)):
         return data.records()
     if isinstance(data, (str, Path)):
         with open(data, encoding="utf-8") as f:

@@ -35,11 +35,27 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 from . import tracing
-from .datasets import Dataset, load_records, stable_key
+from .datasets import Dataset, DatasetView, load_records, stable_key
 from .scorers import Score, run_scorer
 from .store import Store, get_store
 
 EPS = 1e-9
+PASS = 0.999  # a score at or above this counts as a pass (pass rate, pass@k, critical cases)
+
+
+def is_critical(row: dict) -> bool:
+    """A case is critical when its tags include ``critical`` or its metadata sets ``critical``.
+
+    A critical case is one of the mistakes the app must never make (the
+    critical-error list agreed with risk and compliance). Its failures are
+    counted on their own, because one of them can veto a run that wins on
+    average.
+    """
+    return "critical" in (row.get("tags") or []) or bool((row.get("metadata") or {}).get("critical"))
+
+
+def _failed(scores: dict | None) -> list[str]:
+    return sorted(n for n, v in (scores or {}).items() if v is not None and v < PASS)
 
 
 def _git_info() -> dict | None:
@@ -171,21 +187,49 @@ def _run_row(experiment: dict, record: dict, trial: int, task: Callable,
             "input": record.get("input"), "expected": record.get("expected"), "output": output,
             "error": error, "scores": {s.name: s.score for s in score_records},
             "score_details": {s.name: s.metadata for s in score_records if s.metadata},
-            "metrics": task_metrics, "metadata": metadata}
+            "metrics": task_metrics, "metadata": metadata, "tags": record.get("tags") or []}
 
 
 def summarize_rows(rows: list[dict]) -> dict:
+    """Score means, pass rates and metrics over every trial row.
+
+    ``rows`` counts trial runs; ``cases`` counts distinct dataset rows. With
+    more than one trial per case each score also gets ``pass_at_k`` (share of
+    cases that passed in at least one trial) and ``pass_hat_k`` (share that
+    passed in every trial; a trial that raised counts as a failure). pass^k is
+    the number to hold a customer-facing app to: it is what a user who asks
+    the same thing k times sees.
+    """
+    by_case: dict[str, list[dict]] = {}
+    for r in rows:
+        by_case.setdefault(r["row_key"], []).append(r)
+    trials = max((r["trial"] + 1 for r in rows), default=0)
     names = sorted({n for r in rows for n in r["scores"]})
     scores = {}
     for n in names:
         vals = [r["scores"].get(n) for r in rows if r["scores"].get(n) is not None]
-        scores[n] = {"mean": _mean(vals), "n": len(vals),
-                     "pass_rate": (sum(1 for v in vals if v >= 0.999) / len(vals)) if vals else None}
+        entry = {"mean": _mean(vals), "n": len(vals),
+                 "pass_rate": (sum(1 for v in vals if v >= PASS) / len(vals)) if vals else None}
+        if trials > 1:
+            at_k = hat_k = scored = 0
+            for case in by_case.values():
+                cv = [r["scores"].get(n) for r in case if r["scores"].get(n) is not None]
+                if not cv:
+                    continue
+                scored += 1
+                at_k += any(v >= PASS for v in cv)
+                hat_k += (all(v >= PASS for v in cv) and len(cv) == len(case)
+                          and not any(r["error"] for r in case))
+            entry.update({"cases": scored, "pass_at_k": at_k / scored if scored else None,
+                          "pass_hat_k": hat_k / scored if scored else None})
+        scores[n] = entry
     lat = [r["metrics"]["latency_s"] for r in rows if r["metrics"].get("latency_s") is not None]
     costs = [r["metrics"].get("cost_usd") for r in rows]
     known = [c for c in costs if c is not None]
-    return {
+    summary = {
         "rows": len(rows),
+        "cases": len(by_case),
+        "trials": trials,
         "errors": sum(1 for r in rows if r["error"]),
         "error_rate": (sum(1 for r in rows if r["error"]) / len(rows)) if rows else 0.0,
         "scores": scores,
@@ -198,6 +242,18 @@ def summarize_rows(rows: list[dict]) -> dict:
             "cost_mean_usd": (sum(known) / len(known)) if known and len(known) == len(costs) else None,
         },
     }
+    critical = {k: case for k, case in by_case.items() if is_critical(case[0])}
+    if critical:
+        failures = []
+        for k, case in critical.items():
+            for r in case:
+                failed = _failed(r["scores"])
+                if failed or r["error"]:
+                    failures.append({"row_key": k, "trial": r["trial"], "failed": failed,
+                                     "error": r["error"], "span_id": r["span_id"],
+                                     "input": r["input"]})
+        summary["critical"] = {"cases": len(critical), "failures": failures}
+    return summary
 
 
 def Eval(project: str, data: Any, task: Callable, scores: list[Callable] | None = None,
@@ -215,10 +271,13 @@ def Eval(project: str, data: Any, task: Callable, scores: list[Callable] | None 
     records = load_records(data)
     if not records:
         raise ValueError("no records to evaluate")
-    dataset_id = data.id if isinstance(data, Dataset) else None
-    dataset_version = data.version if isinstance(data, Dataset) else None
-    eval_name = eval_name or (data.name if isinstance(data, Dataset) else None) or project
+    versioned = isinstance(data, (Dataset, DatasetView))
+    dataset_id = data.id if versioned else None
+    dataset_version = data.version if versioned else None
+    eval_name = eval_name or (data.name if versioned else None) or project
     md = {"eval_name": eval_name, "trials": trials, **(metadata or {})}
+    if isinstance(data, DatasetView) and data.split:
+        md["split"] = data.split
 
     base = None
     if base_experiment:
@@ -253,7 +312,7 @@ def Eval(project: str, data: Any, task: Callable, scores: list[Callable] | None 
     summary = summarize_rows(rows)
     comparison = compare(store, base["id"], exp["id"]) if base else None
     if comparison:
-        summary["comparison"] = {k: comparison[k] for k in ("base", "grade", "scores", "metrics")}
+        summary["comparison"] = {k: comparison[k] for k in SUMMARY_KEYS}
     store.set_experiment_summary(exp["id"], summary)
     exp["summary"] = summary
     result = ExperimentResult(exp, summary, rows, comparison)
@@ -263,6 +322,9 @@ def Eval(project: str, data: Any, task: Callable, scores: list[Callable] | None 
 
 
 # --------------------------------------------------------------- comparison
+SUMMARY_KEYS = ("base", "grade", "scores", "metrics", "critical")
+
+
 def _rows_by_key(store: Store, experiment_id: str) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
     for sp in store.root_spans(source="experiment", experiment_id=experiment_id, limit=100000):
@@ -288,13 +350,34 @@ def _row_mean(spans: list[dict], score: str) -> float | None:
     return _mean((s.get("scores") or {}).get(score) for s in spans)
 
 
+def critical_changes(rows: list[dict], scores: Iterable[str] | None = None
+                     ) -> tuple[list[dict], list[dict]]:
+    """Split compared critical cases into newly failing and fixed, counting only ``scores`` if given."""
+    names = set(scores or [])
+
+    def fails(row: dict, side: str) -> set[str]:
+        failed = set(row[f"{side}_failed"])
+        return failed & names if names else failed
+
+    new, fixed = [], []
+    for row in rows:
+        fa, fb = fails(row, "base"), fails(row, "comparison")
+        if (fb - fa) or (row["comparison_error"] and not row["base_error"]):
+            new.append(row)
+        elif (fa or row["base_error"]) and not (fb or row["comparison_error"]):
+            fixed.append(row)
+    return new, fixed
+
+
 def compare(store: Store, base_ref: str, comp_ref: str) -> dict:
     """Compare two experiments row by row.
 
     For every score: mean before and after, and how many aligned rows got
     better, worse, or stayed the same. For metrics: latency, tokens, cost,
     errors. ``grade`` is improvement / regression / tradeoff / tie, where
-    a tradeoff means some scores went up and others down.
+    a tradeoff means some scores went up and others down. ``grade`` reads
+    score means only: check ``scores[*].significant`` before calling a
+    difference real, and ``critical.new_failures`` before calling it safe.
     """
     base = store.get_experiment(base_ref)
     comp = store.get_experiment(comp_ref)
@@ -322,10 +405,13 @@ def compare(store: Store, base_ref: str, comp_ref: str) -> dict:
                 same += 1
         ma = _mean(_row_mean(a[k], n) for k in keys)
         mb = _mean(_row_mean(b[k], n) for k in keys)
+        ci = bootstrap_ci(paired)
         scores[n] = {"base": ma, "comparison": mb,
                      "diff": (mb - ma) if ma is not None and mb is not None else None,
                      "improvements": improved, "regressions": regressed, "unchanged": same,
-                     "paired_rows": len(paired), "ci95": bootstrap_ci(paired)}
+                     "paired_rows": len(paired), "ci95": ci,
+                     # the 95% interval excludes zero: the difference is unlikely to be noise
+                     "significant": bool(ci) and (ci[0] > EPS or ci[1] < -EPS)}
     for k in keys:
         sa, sb = a[k][0], b[k][0]
         deltas = {n: (_row_mean(b[k], n) - _row_mean(a[k], n))
@@ -346,6 +432,25 @@ def compare(store: Store, base_ref: str, comp_ref: str) -> dict:
                 "cost_mean_usd": _mean(cost) if all(c is not None for c in cost) and cost else None,
                 "errors": sum(1 for s in spans if s.get("error"))}
 
+    def case_failures(spans: list[dict]) -> tuple[list[str], bool]:
+        failed = sorted({n for sp in spans for n in _failed(sp.get("scores"))})
+        return failed, any(sp.get("error") for sp in spans)
+
+    critical_rows = []
+    for k in keys:
+        if not (is_critical(a[k][0]) or is_critical(b[k][0])):
+            continue
+        fa, ea = case_failures(a[k])
+        fb, eb = case_failures(b[k])
+        critical_rows.append({"row_key": k, "input": a[k][0].get("input"),
+                              "base_failed": fa, "base_error": ea,
+                              "comparison_failed": fb, "comparison_error": eb,
+                              "comparison_span": b[k][0]["id"]})
+    new_failures, fixed = critical_changes(critical_rows)
+    critical = {"cases": len(critical_rows), "rows": critical_rows,
+                # failing in this run on something the baseline passed: the per-case veto
+                "new_failures": new_failures, "fixed": fixed}
+
     ma, mb = metric_block(a), metric_block(b)
     ups = sum(1 for s in scores.values() if (s["diff"] or 0) > EPS)
     downs = sum(1 for s in scores.values() if (s["diff"] or 0) < -EPS)
@@ -359,7 +464,7 @@ def compare(store: Store, base_ref: str, comp_ref: str) -> dict:
         "aligned_rows": len(keys), "only_in_base": len(a.keys() - b.keys()),
         "only_in_comparison": len(b.keys() - a.keys()),
         "scores": scores, "metrics": {"base": ma, "comparison": mb}, "grade": grade,
-        "rows": row_diffs,
+        "critical": critical, "rows": row_diffs,
     }
 
 
@@ -376,18 +481,28 @@ def _fmt(v: Any, pct: bool = False) -> str:
 
 def format_summary(result: ExperimentResult) -> str:
     s = result.summary
-    lines = [f"\nExperiment {result.name}  ({s['rows']} rows, {s['errors']} errors)"]
+    runs = f"{s['cases']} cases x {s['trials']} trials" if s.get("trials", 1) > 1 else f"{s['rows']} rows"
+    lines = [f"\nExperiment {result.name}  ({runs}, {s['errors']} errors)"]
     comp = result.comparison
     if comp:
         lines.append(f"  compared with {comp['base']['name']}: {comp['grade'].upper()}")
     for n, v in s["scores"].items():
         line = f"  {n:<28} {_fmt(v['mean'], pct=True)}"
+        if v.get("pass_hat_k") is not None:
+            line += f"  pass@{s['trials']} {_fmt(v['pass_at_k'], pct=True)}  pass^{s['trials']} {_fmt(v['pass_hat_k'], pct=True)}"
         if comp and n in comp["scores"]:
             c = comp["scores"][n]
             d = c["diff"]
             line += (f"  ({'+' if (d or 0) >= 0 else ''}{_fmt(d * 100 if d is not None else None)} pts,"
                      f" {c['improvements']} better, {c['regressions']} worse)")
         lines.append(line)
+    crit = s.get("critical")
+    if crit:
+        failing = len({f["row_key"] for f in crit["failures"]})
+        lines.append(f"  critical cases failing any score: {failing} of {crit['cases']}")
+    if comp and comp.get("critical", {}).get("new_failures"):
+        lines.append(f"  WARNING: {len(comp['critical']['new_failures'])} critical case(s) fail here "
+                     f"that passed in {comp['base']['name']}")
     m = s["metrics"]
     lines.append(f"  latency mean {_fmt(m['latency_mean_s'])}s  p95 {_fmt(m['latency_p95_s'])}s  "
                  f"tokens {m['tokens_total']}  cost {('$' + format(m['cost_total_usd'], '.4f')) if m['cost_total_usd'] is not None else 'unknown'}")

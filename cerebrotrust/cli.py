@@ -47,6 +47,16 @@ latency_p95_s = 5.0
 max_score_drop = 0.03
 max_regressed_rows = 2
 
+# The must-never list: dataset rows tagged "critical" (or metadata.critical = true).
+# One failing critical case fails the gate however good the averages are.
+# [expectations.critical]
+# max_errors = 0
+# scores = ["must_not_include", "no_pii"]   # omit to count any failed score
+
+# Consistency: share of cases passing in every trial (run Eval with trials >= 3).
+# [expectations.pass_hat_k]
+# no_pii = 1.0
+
 # Scorers applied to production logs by `cerebro score-logs`.
 [online]
 scorers = ["no_pii", "not_refused"]
@@ -107,7 +117,7 @@ def cmd_experiments(args, cfg) -> int:
         scores = "  ".join(f"{k}={v['mean'] * 100:.0f}%" for k, v in (s.get("scores") or {}).items()
                            if v.get("mean") is not None)
         grade = (s.get("comparison") or {}).get("grade", "")
-        print(f"{e['id'][:10]}  {e['name']:<28} rows={s.get('rows', '?'):<4} {scores}  {grade}")
+        print(f"{e['id'][:10]}  {e['name']:<28} cases={s.get('cases', s.get('rows', '?')):<4} {scores}  {grade}")
     return 0
 
 
@@ -124,7 +134,14 @@ def cmd_compare(args, cfg) -> int:
         print(f"  {n:<28} {s['base'] * 100 if s['base'] is not None else float('nan'):6.1f}% -> "
               f"{s['comparison'] * 100 if s['comparison'] is not None else float('nan'):6.1f}%  "
               f"{(d or 0) * 100:+6.1f} pts  ci95={'n/a' if not ci else f'{ci[0] * 100:+.1f}..{ci[1] * 100:+.1f}'}"
-              f"  better={s['improvements']} worse={s['regressions']}")
+              f"  better={s['improvements']} worse={s['regressions']}"
+              f"{'' if s.get('significant') or not d else '  (within noise)'}")
+    crit = c.get("critical") or {}
+    if crit.get("cases"):
+        print(f"  critical cases: {crit['cases']} aligned, {len(crit['new_failures'])} newly failing, "
+              f"{len(crit['fixed'])} fixed")
+        for row in crit["new_failures"]:
+            print(f"    NEW FAILURE {row['row_key']}: {', '.join(row['comparison_failed']) or 'error'}")
     a, b = c["metrics"]["base"], c["metrics"]["comparison"]
     for k in ("latency_mean_s", "latency_p95_s", "tokens_mean", "cost_mean_usd", "errors"):
         print(f"  {k:<28} {a[k]!s:>12} -> {b[k]!s}")
@@ -212,9 +229,16 @@ def cmd_datasets(args, cfg) -> int:
         return 2
     ds = Dataset(project, args.name, store)
     if args.action == "show":
-        rows = ds.records(args.version)
+        rows = ds.records(args.version, split=args.split, holdout=args.holdout)
         _print(rows, True)
-        print(f"# {len(rows)} records at version {ds.resolve_version(args.version) or ds.version}", file=sys.stderr)
+        print(f"# {len(rows)} records at version {ds.resolve_version(args.version) or ds.version}"
+              + (f", split {args.split}" if args.split else ""), file=sys.stderr)
+    elif args.action == "split":
+        parts = ds.splits(args.version, args.holdout)
+        for name in sorted(parts):
+            print(f"{name:<10} {len(parts[name])} records")
+        print(f"# holdout share {args.holdout} by record-id hash; set metadata.split on a record "
+              "to pin it. Tune on dev, confirm on holdout.", file=sys.stderr)
     elif args.action == "add-jsonl":
         ids = ds.load_jsonl(args.file)
         print(f"upserted {len(ids)} records; version {ds.version}")
@@ -359,7 +383,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_score_logs)
 
     s = sub.add_parser("datasets", help="manage versioned datasets")
-    s.add_argument("action", choices=["list", "show", "add-jsonl", "export", "snapshot", "from-logs", "diff"])
+    s.add_argument("action", choices=["list", "show", "add-jsonl", "export", "snapshot", "from-logs", "diff", "split"])
     s.add_argument("name", nargs="?")
     s.add_argument("--project")
     s.add_argument("--file")
@@ -370,6 +394,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--where", help="for from-logs: SQL condition on spans, e.g. \"json_extract(scores,'$.no_pii') < 1\"")
     s.add_argument("--limit", type=int, default=200)
     s.add_argument("--use-output-as-expected", action="store_true")
+    s.add_argument("--split", choices=["dev", "holdout"], help="for show: only this split")
+    s.add_argument("--holdout", type=float, default=0.2, help="share of records held out (default 0.2)")
     s.set_defaults(fn=cmd_datasets)
 
     s = sub.add_parser("sql", help="read-only SQL over the store")
