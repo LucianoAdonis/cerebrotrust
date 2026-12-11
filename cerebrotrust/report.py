@@ -179,7 +179,10 @@ def verdict(r: dict) -> str:
         lead = (f"{s['errors']} of {s.get('rows')} rows failed with an error and were not scored, "
                 "so the scores below describe only the rows that ran. ")
     body = (", and ".join(parts) + ".") if parts else "No baseline or expectations to judge against."
-    return lead + body[0].upper() + body[1:]
+    # names are identifiers and keep their case; only a sentence that opens with "it" is capitalized
+    if body.startswith("it "):
+        body = "It" + body[2:]
+    return lead + body
 
 
 # ---------------------------------------------------------------- markdown
