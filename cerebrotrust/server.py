@@ -5,6 +5,8 @@
 - ``GET /api/...``              JSON used by the viewer, also handy for scripts
 - ``POST /api/sql``             read-only SQL over the store
 - ``POST /api/feedback``        human review scores and comments on a span
+- ``GET /.well-known/agent-skills/index.json``  the skills, in the Agent Skills
+  discovery format, and each ``/.well-known/agent-skills/<name>/SKILL.md``
 
 Binds to 127.0.0.1 by default. Set ``CEREBRO_INGEST_TOKEN`` to require
 ``Authorization: Bearer <token>`` on ingest and feedback when you bind wider.
@@ -39,6 +41,7 @@ from typing import Any
 from . import patterns as P
 from . import pricing
 from . import report as R
+from . import skills as K
 from .datasets import Dataset
 from .evals import compare
 from .expectations import load_config
@@ -85,6 +88,31 @@ def _html(handler: BaseHTTPRequestHandler, body: bytes, csp: str) -> None:
     _security_headers(handler)
     handler.end_headers()
     handler.wfile.write(body)
+
+
+def _send(handler: BaseHTTPRequestHandler, body: bytes, ctype: str, cors: bool = False) -> None:
+    handler.send_response(200)
+    handler.send_header("content-type", ctype)
+    handler.send_header("content-length", str(len(body)))
+    if cors:  # skills are public instructions; any agent or page may fetch them
+        handler.send_header("access-control-allow-origin", "*")
+    _security_headers(handler)
+    handler.end_headers()
+    handler.wfile.write(body)
+
+
+def _skill_route(handler: BaseHTTPRequestHandler, path: str) -> bool:
+    """Serve the discovery index and SKILL.md files. Returns False if ``path`` is not one."""
+    if path == K.WELL_KNOWN + "/index.json":
+        index = K.discovery_index(K.load_all())
+        _send(handler, json.dumps(index, indent=2).encode(), "application/json", cors=True)
+        return True
+    m = path[len(K.WELL_KNOWN) + 1:].split("/") if path.startswith(K.WELL_KNOWN + "/") else []
+    if len(m) == 2 and m[1] == "SKILL.md":
+        s = K.get(m[0])  # KeyError -> 404 with the known names
+        _send(handler, s["raw"], "text/markdown; charset=utf-8", cors=True)
+        return True
+    return False
 
 
 def _host_name(value: str) -> str:
@@ -140,6 +168,12 @@ def make_handler(store: Store, bind_host: str = "127.0.0.1"):
             p = url.path.rstrip("/") or "/"
             if not self._host_ok():
                 self._refuse(403, "host not allowed (set CEREBRO_ALLOWED_HOSTS to add one)")
+                return
+            try:  # skills are public instructions: served to any origin, like a static host
+                if _skill_route(self, p):
+                    return
+            except KeyError as e:
+                _json(self, {"error": str(e)}, 404)
                 return
             if not self._origin_ok():
                 self._refuse(403, "cross-origin request refused")

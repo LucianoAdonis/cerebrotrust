@@ -17,5 +17,9 @@ agent skills for forward deployed engineers. See README.md.
   instructions.
 - `demo/larkspur_assistant/app.py` stands in for a customer's app and must not
   import `cerebrotrust`.
-- Skills live in `skills/<name>/SKILL.md`; the MCP server (`cerebrotrust/mcp.py`)
+- Skills live in `skills/<name>/SKILL.md` and are served three ways from those
+  same files (plugin, MCP prompts + `get_skill`, `/.well-known/agent-skills`);
+  `cerebro skills list` must exit 0. See docs/skills.md. Glass Box publishes a
+  copy generated from this folder, so a skill change needs its export re-run there.
+- The MCP server (`cerebrotrust/mcp.py`)
   is registered in `.mcp.json`.

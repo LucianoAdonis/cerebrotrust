@@ -64,6 +64,7 @@ unless a person reviewed them as correct.
 
 `list_projects`, `query_sql`, `list_experiments`, `compare_experiments`,
 `find_patterns`, `get_trace`, `list_datasets`, `dataset_records`,
-`add_to_dataset`, `score_logs`, `check_expectations`, `write_report`.
+`add_to_dataset`, `score_logs`, `check_expectations`, `write_report`,
+`get_skill` (the procedures, including this one).
 Register with: `claude mcp add cerebrotrust -- python -m cerebrotrust mcp`
 (set `CEREBRO_DB` to the store path if it is not `./.cerebrotrust/cerebro.db`).
