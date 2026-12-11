@@ -90,7 +90,10 @@ def evaluate(summary: dict, expectations: dict) -> list[dict]:
         mean = s.get("mean") if s else None
         out.append(_check(f"score:{name}", mean, minimum,
                           None if mean is None else mean >= minimum - 1e-12,
-                          "score not produced by this eval" if s is None else ""))
+                          "score not produced by this eval" if s is None else
+                          (f"scored on {s.get('n')} of {summary.get('rows')} rows"
+                           if s.get("n") is not None and summary.get("rows")
+                           and s.get("n") < summary.get("rows") else "")))
     reg = exp.get("regressions") or {}
     comp = summary.get("comparison")
     if reg:

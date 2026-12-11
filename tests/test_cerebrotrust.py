@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -212,8 +213,10 @@ class EvalTests(Base):
                                              "regressions": {"max_score_drop": 0.0}})
         status = {c["check"]: c["status"] for c in checks}
         self.assertEqual(status["score:exact_match"], "pass")
-        self.assertEqual(status["cost_mean_usd"], "pass")
+        # the task calls no model, so cost was not measured: unknown, not $0
+        self.assertEqual(status["cost_mean_usd"], "unmeasured")
         self.assertTrue(X.gate_passed(checks))
+        self.assertFalse(X.gate_passed(checks, strict=True))
         bad = X.evaluate(self.store.get_experiment(base.id)["summary"], {"scores": {"exact_match": 0.9}})
         self.assertFalse(X.gate_passed(bad))
         r = report.build(self.store, better.id, base.id, {"expectations": {"min_rows": 50}})
@@ -372,7 +375,8 @@ class InterfaceTests(Base):
         self.assertEqual(json.loads(r.read())["accepted"], 1)
         self.assertAlmostEqual(self.store.get_span("s1")["metrics"]["cost_usd"], 0.0006)
         r = urllib.request.urlopen(urllib.request.Request(
-            base + "/api/sql", data=json.dumps({"sql": "SELECT project FROM spans"}).encode(), method="POST"))
+            base + "/api/sql", data=json.dumps({"sql": "SELECT project FROM spans"}).encode(), method="POST",
+            headers={"content-type": "application/json"}))
         self.assertEqual(json.loads(r.read())[0]["project"], "js")
         self.assertIn(b"Cerebrotrust", urllib.request.urlopen(base + "/").read())
         srv.shutdown()
@@ -411,6 +415,283 @@ class InterfaceTests(Base):
         bad = subprocess.run([sys.executable, "-m", "cerebrotrust", "--db", db, "--config", str(cfg),
                               "gate", "cli-exp"], capture_output=True, text=True, env=env)
         self.assertEqual(bad.returncode, 1)
+
+
+# ----------------------------------------------------------------------------
+# Regression tests for the must-fix findings of the 2026-12 teardown.
+# ----------------------------------------------------------------------------
+class FalseCleanTests(Base):
+    """An eval must never report a clean result for something it did not measure."""
+
+    def test_async_task_is_awaited(self):
+        import asyncio
+        ct.register_mock("echo", lambda m, s: "ok answer")
+
+        async def task(x):
+            await asyncio.sleep(0)
+            return ct.complete("mock:echo", str(x)).text
+        r = ct.Eval("test", [{"input": i, "expected": {"must_include": ["ok"]}} for i in range(4)],
+                    task, scores=[S.must_include()], quiet=True)
+        self.assertEqual(r.rows[0]["output"], "ok answer")
+        self.assertEqual(r.summary["metrics"]["llm_calls_total"], 4)
+        self.assertEqual(r.summary["scores"]["must_include"]["mean"], 1.0)
+
+    def test_sync_task_returning_coroutine_is_awaited(self):
+        async def answer(x):
+            return f"a{x}"
+        r = ct.Eval("test", [{"input": 1, "expected": "a1"}], lambda x: answer(x),
+                    scores=[S.exact_match()], quiet=True)
+        self.assertEqual(r.rows[0]["output"], "a1")
+        self.assertEqual(r.summary["scores"]["exact_match"]["mean"], 1.0)
+
+    def test_generator_output_is_an_error_not_a_pass(self):
+        async def stream(x):
+            yield "ok"
+        r = ct.Eval("test", [{"input": 1}], stream, scores=[S.no_pii()], quiet=True)
+        self.assertEqual(r.summary["errors"], 1)
+        self.assertIn("TaskOutputError", r.rows[0]["error"])
+        self.assertIsNone(r.summary["scores"].get("no_pii"))
+
+    def test_no_model_call_means_unknown_cost_not_zero(self):
+        r = ct.Eval("test", [{"input": 1, "expected": 1}], lambda x: x, scores=[S.exact_match()],
+                    quiet=True)
+        m = r.summary["metrics"]
+        self.assertIsNone(m["cost_total_usd"])
+        self.assertIsNone(m["tokens_total"])
+        self.assertEqual(r.summary["rows_without_model_calls"], 1)
+        md = report.to_markdown(report.build(self.store, r.id))
+        self.assertIn("No model call was traced in any row", md)
+
+    def test_errored_rows_lead_the_report(self):
+        def task(x):
+            if x >= 1:
+                raise TimeoutError("model timed out")
+            return "ok"
+        r = ct.Eval("test", [{"input": i, "expected": {"must_include": ["ok"]}} for i in range(5)],
+                    task, scores=[S.must_include(), S.no_pii()], quiet=True)
+        rep = report.build(self.store, r.id)
+        self.assertTrue(report.verdict(rep).startswith("4 of 5 rows failed"))
+        self.assertIn("4 of 5 rows raised an error", report.to_markdown(rep))
+        checks = X.evaluate(r.summary, {"scores": {"no_pii": 1.0}})
+        self.assertIn("scored on 1 of 5 rows", checks[0]["detail"])
+
+    def test_local_models_are_not_free(self):
+        self.assertIsNone(pricing.cost_usd("local:llama-3", 100, 100))
+        self.assertIsNone(pricing.cost_usd("ollama:qwen", 100, 100))
+        self.assertEqual(pricing.cost_usd("mock:x", 100, 100), 0.0)
+        # a known model behind a localhost gateway keeps its real price
+        self.assertAlmostEqual(pricing.cost_usd("local:claude-haiku-5-5", 1000, 1000), 0.0006)
+
+
+class AppSafetyTests(Base):
+    """Tracing must never break or stall the customer's app."""
+
+    def test_dead_collector_does_not_raise_or_block(self):
+        import socket
+        import time
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+        s.close()  # nothing listens here now
+        ct.init("test", url=f"http://127.0.0.1:{port}")
+
+        @ct.traced
+        def answer(q):
+            return "42"
+        t0 = time.perf_counter()
+        import contextlib
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(answer("q"), "42")
+            self.assertLess(time.perf_counter() - t0, 0.5)
+            tracing.flush()
+        self.assertEqual(tracing._config.sink.dropped, 1)
+        self.assertIn("dropping them", err.getvalue())
+
+    def test_store_failure_does_not_raise(self):
+        class Broken(tracing.Sink):
+            def write(self, span):
+                raise OSError("disk full")
+        tracing._config.sink = Broken()
+        before = tracing.internal_errors()["count"]
+        import contextlib
+        with contextlib.redirect_stderr(io.StringIO()):
+            with ct.start_span("x") as sp:
+                sp.log(output="fine")
+        self.assertEqual(tracing.internal_errors()["count"], before + 1)
+
+
+class ViewerSecurityTests(Base):
+    def setUp(self):
+        super().setUp()
+        from cerebrotrust.server import serve
+        self.srv = serve(self.store, 0)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def _post(self, path, body, headers):
+        req = urllib.request.Request(self.base + path, data=body, method="POST", headers=headers)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+
+    def test_cross_site_writes_are_refused(self):
+        body = json.dumps({"spans": [{"project": "p", "name": "planted"}]}).encode()
+        # what a web page can send without a CORS preflight
+        self.assertEqual(self._post("/v1/spans", body, {"content-type": "text/plain"}), 415)
+        self.assertEqual(self._post("/v1/spans", body, {"content-type": "application/json",
+                                                         "origin": "http://evil.example"}), 403)
+        self.assertEqual(self._post("/api/sql", json.dumps({"sql": "select 1"}).encode(),
+                                    {"content-type": "application/json",
+                                     "host": "rebind.example:80"}), 403)
+        self.assertEqual(self.store.query("SELECT COUNT(*) AS n FROM spans")[0]["n"], 0)
+        self.assertEqual(self._post("/v1/spans", body, {"content-type": "application/json"}), 200)
+
+    def test_viewer_has_csp_and_escapes_ids(self):
+        with urllib.request.urlopen(self.base + "/") as r:
+            csp = r.headers["content-security-policy"]
+            html_text = r.read().decode()
+        self.assertIn("script-src 'sha256-", csp)
+        self.assertNotIn("unsafe-inline'; connect", csp.split("script-src", 1)[1][:80])
+        # every attribute built from data goes through esc()
+        for attr in ('data-t="${r.trace_id}"', 'data-e="${e.id}"', 'data-t="${ev.trace_id}"',
+                     "${m.tokens} tokens", "project = '${project}'"):
+            self.assertNotIn(attr, html_text)
+
+
+class ModernAppTests(Base):
+    """Tool calls, streamed usage and current SDK transports."""
+
+    def test_extract_anthropic_tool_use(self):
+        from cerebrotrust.proxy import extract, span_output
+        body = json.dumps({"model": "claude-sonnet-5-5", "stop_reason": "tool_use",
+                           "content": [{"type": "tool_use", "id": "t1", "name": "lookup",
+                                        "input": {"sku": "A-1"}}],
+                           "usage": {"input_tokens": 10, "output_tokens": 5}}).encode()
+        info = extract("anthropic", {}, body, False)
+        self.assertEqual(span_output(info), {"text": "", "tool_calls": [
+            {"id": "t1", "name": "lookup", "input": {"sku": "A-1"}}]})
+
+    def test_extract_streamed_tool_calls_and_usage(self):
+        from cerebrotrust.proxy import extract
+        sse = "".join(f"data: {json.dumps(e)}\n\n" for e in [
+            {"type": "message_start", "message": {"model": "m", "usage": {"input_tokens": 9}}},
+            {"type": "content_block_start", "index": 0,
+             "content_block": {"type": "tool_use", "id": "t1", "name": "lookup", "input": {}}},
+            {"type": "content_block_delta", "index": 0,
+             "delta": {"type": "input_json_delta", "partial_json": '{"sku": '}},
+            {"type": "content_block_delta", "index": 0,
+             "delta": {"type": "input_json_delta", "partial_json": '"A-1"}'}},
+            {"type": "message_delta", "delta": {"stop_reason": "tool_use"},
+             "usage": {"output_tokens": 7}}]).encode()
+        info = extract("anthropic", {}, sse, True)
+        self.assertEqual(info["tool_calls"][0]["input"], {"sku": "A-1"})
+        self.assertEqual((info["prompt_tokens"], info["completion_tokens"]), (9, 7))
+        oa = "".join(f"data: {json.dumps(e)}\n\n" for e in [
+            {"model": "g", "choices": [{"index": 0, "delta": {"tool_calls": [
+                {"index": 0, "id": "c1", "function": {"name": "lookup", "arguments": '{"a"'}}]}}]},
+            {"model": "g", "choices": [{"index": 0, "delta": {"tool_calls": [
+                {"index": 0, "function": {"arguments": ': 1}'}}]}, "finish_reason": "tool_calls"}]},
+        ]).encode() + b"data: [DONE]\n\n"
+        info = extract("openai", {}, oa, True)
+        self.assertEqual(info["tool_calls"], [{"id": "c1", "name": "lookup", "input": {"a": 1}}])
+        self.assertIsNone(info["prompt_tokens"])  # no usage in the stream: unknown
+
+    def test_wrap_anthropic_stream_and_async(self):
+        import asyncio
+        events = [{"type": "message_start", "message": {"model": "claude-haiku-5-5",
+                                                        "usage": {"input_tokens": 1000}}},
+                  {"type": "content_block_delta", "delta": {"type": "text_delta", "text": "hi"}},
+                  {"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+                   "usage": {"output_tokens": 1000}}]
+        resp = {"model": "claude-haiku-5-5", "stop_reason": "tool_use",
+                "content": [{"type": "tool_use", "id": "t", "name": "lookup", "input": {}}],
+                "usage": {"input_tokens": 1, "output_tokens": 1}}
+
+        class Messages:
+            def create(self, **kw):
+                return iter(events) if kw.get("stream") else resp
+
+        class AsyncMessages:
+            async def create(self, **kw):
+                return resp
+
+        class Client:
+            def __init__(self, m):
+                self.messages = m
+
+        class AsyncClient(Client):
+            pass
+
+        client = ct.wrap_anthropic(Client(Messages()))
+        with ct.start_span("req", "task") as root:
+            self.assertEqual(len(list(client.messages.create(model="claude-haiku-5-5", stream=True,
+                                                             messages=[]))), 3)
+            client.messages.create(model="claude-haiku-5-5", messages=[])
+            asyncio.run(ct.wrap_anthropic(AsyncClient(AsyncMessages())).messages.create(
+                model="claude-haiku-5-5", messages=[]))
+        kids = [s for s in self.store.trace(root.trace_id) if s["parent_id"]]
+        streamed = [k for k in kids if (k["metadata"] or {}).get("streamed")]
+        self.assertEqual(len(kids), 3)
+        self.assertEqual(streamed[0]["output"], "hi")
+        self.assertAlmostEqual(streamed[0]["metrics"]["cost_usd"], 0.0006)
+        tools = [k for k in kids if isinstance(k["output"], dict)]
+        self.assertEqual(len(tools), 2)
+        self.assertEqual(tools[0]["output"]["tool_calls"][0]["name"], "lookup")
+
+    def test_autopatch_urllib_stream_records_usage(self):
+        from cerebrotrust.autopatch import patch_http, unpatch_http
+        up = ThreadingHTTPServer(("127.0.0.1", 0), _Upstream)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        patch_http()
+        self.addCleanup(unpatch_http)
+        with ct.start_span("request", "task") as root:
+            req = urllib.request.Request(
+                f"http://127.0.0.1:{up.server_address[1]}/v1/messages", method="POST",
+                data=json.dumps({"model": "claude-haiku-5-5", "stream": True, "messages": []}).encode(),
+                headers={"content-type": "application/json"})
+            with urllib.request.urlopen(req) as r:
+                lines = [line for line in r if line.startswith(b"data:")]
+        self.assertEqual(len(lines), 4)
+        kid = [s for s in self.store.trace(root.trace_id) if s["parent_id"]][0]
+        self.assertEqual(kid["output"], "Hello")
+        self.assertEqual(kid["metrics"]["prompt_tokens"], 11)
+        self.assertEqual(kid["metrics"]["completion_tokens"], 2)
+
+    @unittest.skipUnless(any(__import__("importlib").util.find_spec(m) for m in ("httpx", "httpx2")),
+                         "httpx not installed")
+    def test_autopatch_httpx_stream_true(self):
+        """The current SDKs send every request with stream=True through httpx2 (or httpx)."""
+        import importlib
+        from cerebrotrust.autopatch import patch_http, unpatch_http
+        up = ThreadingHTTPServer(("127.0.0.1", 0), _Upstream)
+        threading.Thread(target=up.serve_forever, daemon=True).start()
+        self.addCleanup(up.server_close)
+        self.addCleanup(up.shutdown)
+        patch_http()
+        self.addCleanup(unpatch_http)
+        for name in ("httpx", "httpx2"):
+            if importlib.util.find_spec(name) is None:
+                continue
+            mod = importlib.import_module(name)
+            with ct.start_span(name, "task") as root, mod.Client() as client:
+                req = client.build_request("POST", f"http://127.0.0.1:{up.server_address[1]}/v1/messages",
+                                           json={"model": "claude-haiku-5-5", "messages": []})
+                resp = client.send(req, stream=True)
+                self.assertEqual(resp.read() and resp.json()["choices"][0]["message"]["content"], "pong")
+                resp.close()
+            kid = [s for s in self.store.trace(root.trace_id) if s["parent_id"]][0]
+            self.assertEqual(kid["output"], "pong", name)
+            self.assertEqual(kid["metrics"]["prompt_tokens"], 5, name)
+
 
 
 if __name__ == "__main__":

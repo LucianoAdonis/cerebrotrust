@@ -22,10 +22,12 @@ _PRICES: dict[str, tuple[float, float]] = {
     "claude-sonnet-4-6": (3.00, 15.00),
     "claude-haiku-5-5": (0.10, 0.50),
     "claude-haiku-4-5": (1.00, 5.00),
-    # Local and mock models cost nothing per token. Their real cost is hardware
-    # and time, which latency metrics capture instead.
+    # Mock models are simulations and cost nothing. Local models (``local:``,
+    # ``ollama:``) are deliberately NOT priced at $0: they run on hardware
+    # someone pays for, and an app behind a localhost gateway may be calling a
+    # paid API. Their cost is unknown until a price is set, e.g. in
+    # cerebrotrust.toml:  [pricing."local:my-model"] input = 0.0  output = 0.0
     "mock:*": (0.0, 0.0),
-    "local:*": (0.0, 0.0),
 }
 
 
