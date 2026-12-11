@@ -19,7 +19,7 @@
    COLOUR stone ground, black ink, brick for what failed or matters, white sheets; night: near-black ground
    TYPE Schibsted Grotesk throughout, JetBrains Mono for commands
    LAYOUT laptop: title and install across the top, the sheet full width beneath; phone: title, install, sheet */
-:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--sheet:light-dark(#ffffff,#211f1c);--ink:light-dark(#141311,#ece8e1);--soft:light-dark(#5b5750,#a8a198);--rule:light-dark(#d3cec6,#3a3631);--brick:light-dark(#c8371e,#ef6a4f);--ok:light-dark(#2f6b3a,#7fc48b);--code:light-dark(#1c1b19,#0e0d0c);--codeink:#efebe4}
+:root{color-scheme:light dark;--bg:light-dark(#dfe3e6,#121518);--sheet:light-dark(#ffffff,#1b1f23);--ink:light-dark(#111417,#e6e9ec);--soft:light-dark(#4f5861,#9ba4ad);--rule:light-dark(#c5ccd2,#323840);--brick:light-dark(#c8371e,#ef6a4f);--ok:light-dark(#2f6b3a,#7fc48b);--code:light-dark(#16191c,#0b0d0f);--codeink:#e8ecef}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -36,7 +36,8 @@ h1,h2,h3{line-height:1.05;letter-spacing:-.02em;margin:0}
 h1{font-size:clamp(40px,6vw,72px);font-weight:800;max-width:13ch}
 h2{font-size:clamp(30px,3.6vw,44px);font-weight:700;max-width:22ch}
 h3{font-size:20px;font-weight:700;letter-spacing:-.01em}
-p{margin:0}
+p{margin:0;text-wrap:pretty}
+h1,h2,h3{text-wrap:balance}
 .lede{font-size:clamp(17px,1.6vw,20px);color:var(--soft);max-width:46ch}
 .soft{color:var(--soft)}
 .small{font-size:14px}
@@ -56,11 +57,11 @@ p{margin:0}
 .cmd{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .cmd+.cmd{margin-top:6px}
 .cmd code{overflow-x:auto;white-space:pre;padding-block:4px}
-.cmd code::before{content:"$ ";color:#8c867c}
-.copy{flex:none;font:600 13px "Schibsted Grotesk",sans-serif;background:transparent;color:var(--codeink);border:1px solid #57524b;border-radius:6px;padding:6px 10px;cursor:pointer;min-height:34px;min-width:64px}
+.cmd code::before{content:"$ ";color:#8a9198}
+.copy{flex:none;font:600 13px "Schibsted Grotesk",sans-serif;background:transparent;color:var(--codeink);border:1px solid #4d545b;border-radius:6px;padding:6px 10px;cursor:pointer;min-height:34px;min-width:64px}
 .copy:hover{border-color:var(--codeink)}
 .copy:focus-visible,.gh:focus-visible,.btn:focus-visible,.textlink:focus-visible,.links a:focus-visible{outline:2px solid var(--brick);outline-offset:2px}
-.install p{color:#a39d93;font-size:14px;margin-top:10px}
+.install p{color:#9aa2aa;font-size:14px;margin-top:10px}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:999px;font-weight:600;text-decoration:none;border:1px solid var(--ink)}
 .btn.main{background:var(--ink);color:var(--bg)}
@@ -69,7 +70,7 @@ p{margin:0}
 .btn.main:hover{background:var(--brick);border-color:var(--brick);color:#fff}
 .sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;margin-block:clamp(28px,4vw,48px) clamp(40px,5vw,64px)}
 .sheet-head{display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between;align-items:baseline;padding:16px 24px;border-bottom:2px solid var(--ink)}
-.sheet-head b{font-size:17px}
+.sheet-head h2{font-size:21px;font-weight:700;letter-spacing:0;max-width:none;margin:0}
 .verdict{padding:18px 24px;border-bottom:1px solid var(--rule);font-size:clamp(18px,1.8vw,22px);font-weight:500;line-height:1.4}
 .verdict span{display:block;max-width:62ch}
 .verdict strong{color:var(--brick);font-weight:700}
@@ -145,7 +146,7 @@ figure img{border:1px solid var(--rule);border-radius:4px;background:var(--sheet
 figcaption{font-size:14px;color:var(--soft);margin-top:8px}
 .close{background:var(--ink);color:var(--bg)}
 .close .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center}
-.close .install{border:1px solid #3a3631}
+.close .install{border:1px solid #33383e}
 .close a{color:var(--bg)}
 footer{padding-block:28px;font-size:14px;color:var(--soft)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px}
@@ -213,7 +214,7 @@ th,td{padding:10px}
   </div>
 
   <article class="sheet" aria-label="What the demo finds">
-    <div class="sheet-head"><b>What <code>cerebro demo</code> finds</b><span class="soft small">An outdoor-gear shop's support assistant · 153 logged requests · 24 test questions</span></div>
+    <div class="sheet-head"><h2>What <code>cerebro demo</code> finds</h2><span class="soft small">An outdoor-gear shop's support assistant · 153 logged requests · 24 test questions</span></div>
     <p class="verdict"><span>The production model <strong>repeats customers' email addresses</strong> on order questions. The candidate fixes it and gets required facts right 94% of the time instead of 65%, at 25 times the cost per request.</span></p>
     <div class="cols">
       <section>

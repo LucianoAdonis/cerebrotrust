@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-11)
 
 Fixes from the 2026-12-10 teardown, then sales readiness.
 
