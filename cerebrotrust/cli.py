@@ -453,6 +453,36 @@ def cmd_serve(args, cfg) -> int:
     return 0
 
 
+def cmd_import(args, cfg) -> int:
+    from . import importers as I
+    project = args.project or (cfg.get("project") or {}).get("name") or None
+    lift = not args.no_lift
+    try:
+        if args.source == "tempo":
+            if not args.url:
+                raise UsageError("import tempo needs --url (Tempo, Grafana Cloud Tempo, or a "
+                                 "Grafana data source proxy URL)")
+            res = I.import_tempo(get_store(), args.url, project, args.query, args.trace_id,
+                                 args.since, args.limit, lift=lift)
+        elif args.source == "datadog":
+            res = I.import_datadog(get_store(), project, args.site, args.ml_app, args.query,
+                                   args.since, args.limit, api_base=args.url, lift=lift)
+        else:
+            if not args.paths:
+                raise UsageError("import file needs one or more paths")
+            res = {"files": [I.import_file(get_store(), f, project, lift) for f in args.paths]}
+    except I.ImportErrorWithHint as e:
+        print(f"cerebro import: {e}", file=sys.stderr)
+        return 1
+    _print(res, True)
+    return 0
+
+
+def cmd_app(args, cfg) -> int:
+    from . import app
+    return app.run(get_store(), args.port, browser=args.browser, open_window=not args.no_window)
+
+
 def cmd_mcp(args, cfg) -> int:
     from .mcp import serve
     serve(get_store())
@@ -644,6 +674,33 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=8765)
     s.add_argument("--host", default="127.0.0.1")
     s.set_defaults(fn=cmd_serve)
+
+    s = sub.add_parser("import", help="pull existing traces from Grafana Tempo, Datadog, or "
+                                      "OTLP/Datadog export files")
+    s.add_argument("source", choices=["tempo", "datadog", "file"])
+    s.add_argument("paths", nargs="*", help="file: OTLP JSON/JSONL/protobuf or Datadog export")
+    s.add_argument("--project", help="default: service.name (OTLP) or ml_app (Datadog)")
+    s.add_argument("--url", help="tempo: base URL, e.g. https://STACK.grafana.net/tempo or "
+                                 "GRAFANA/api/datasources/proxy/uid/UID; datadog: API base "
+                                 "override. Credentials: TEMPO_USER/TEMPO_TOKEN, "
+                                 "DD_API_KEY/DD_APP_KEY")
+    s.add_argument("--query", help="tempo: TraceQL (default '{ }'); datadog: search query")
+    s.add_argument("--trace-id", action="append", help="tempo: fetch these traces (repeatable)")
+    s.add_argument("--since", default="24h", help="how far back, e.g. 15m, 24h, 7d")
+    s.add_argument("--limit", type=int, default=200, help="traces (tempo) or spans (datadog)")
+    s.add_argument("--site", default=None, help="datadog site, e.g. datadoghq.eu (or $DD_SITE)")
+    s.add_argument("--ml-app", help="datadog: only this ml_app")
+    s.add_argument("--no-lift", action="store_true",
+                   help="keep content-less root spans empty instead of giving them the "
+                        "trace's first model input and last model output")
+    s.set_defaults(fn=cmd_import)
+
+    s = sub.add_parser("app", help="open the viewer as a desktop app window")
+    s.add_argument("--port", type=int, default=8765,
+                   help="keep it fixed: an installed app remembers the address")
+    s.add_argument("--browser", help="path to a Chromium-family browser (default: find one)")
+    s.add_argument("--no-window", action="store_true", help="serve only, print the address")
+    s.set_defaults(fn=cmd_app)
 
     s = sub.add_parser("mcp", help="MCP server over stdio for agents")
     s.set_defaults(fn=cmd_mcp)

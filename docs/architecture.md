@@ -4,6 +4,8 @@
  customer app ──(base URL)──> cerebro proxy ──> model API      any language, zero code
  customer app ──import──> autopatch / wrap_* / @traced          Python, in process
  other language ──POST /v1/spans──> cerebro serve               JS SDK or your own
+ OTel exporter / collector ──POST /v1/traces──> cerebro serve   OTLP JSON or protobuf
+ Grafana Tempo · Datadog LLM Obs · files ──cerebro import──>     read-only, no app change
                          │
                          ▼
               Cerebrostore (one SQLite file, WAL)
