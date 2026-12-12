@@ -609,7 +609,8 @@ def lift_trace_io(spans: list[dict]) -> list[dict]:
             if r.get("output") is None and llms[-1].get("output") is not None:
                 r["output"] = llms[-1]["output"]
                 r["metadata"]["io_from"] = "model spans in this trace"
-            r["metadata"].setdefault("model", llms[-1]["metadata"].get("model"))
+            if llms[-1]["metadata"].get("model"):
+                r["metadata"].setdefault("model", llms[-1]["metadata"]["model"])
             if not r.get("error") and errors:
                 r["metadata"]["child_errors"] = [f"{s['name']}: {s['error']}" for s in errors][:5]
             known = [s["metrics"] for s in llms]

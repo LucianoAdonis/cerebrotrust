@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+From the competitor review's recommendations:
+
+- `cerebro triage`: groups what goes wrong in raw traces with no scorer:
+  failing tool, API and model calls by path (ids folded) and error, with a note
+  when failing calls send ids in a different format from successful ones; long
+  model loops; repeated tool calls; prompt-token outliers and a token profile per
+  app; slow traces; model calls with no content or tokens. Also in the viewer
+  (Patterns, "raw traces") and MCP (`triage_traces`).
+- `cerebro sessions` and a Sessions tab: requests per session or user, failing
+  requests, turn of the first failure, sessions that ended on a failure. MCP
+  `list_sessions`.
+- `cerebro annotate export / import / agreement`: a CSV for the customer's
+  expert (half failing, half passing by default; formula-safe cells; UTF-8 BOM
+  for Excel), labels stored as `human:<check>` feedback, agreement and Cohen's
+  kappa per check with the disagreeing cases. MCP `label_agreement`.
+- `cerebro rerun`: re-send logged calls (the failing ones, or by id) with a new
+  system prompt and/or model through `providers.complete`; writes a recorded and
+  a new experiment that `compare` and `report` read.
+- Engagement skill: "import first, proxy second" for apps already in
+  production. Investigate skill: start with triage; prove prompt changes with
+  rerun.
+- Viewer: rows with no recorded content say so. Pattern facets no longer
+  include `io_from`. `score-logs` reports `rows_without_output`.
+
 Telemetry a team already has, and a desktop window. See docs/telemetry.md.
 
 - `cerebro import tempo`: TraceQL search, then each trace as OTLP JSON, from

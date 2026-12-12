@@ -35,7 +35,8 @@ end. They change; check them before you quote them to a customer.
 | Integrations | Anthropic and OpenAI-compatible SDKs, `urllib`/`httpx`, a Node SDK, any language through the proxy | Many frameworks through OpenInference; Python, TypeScript, Java and Go packages | SDKs in several languages and framework integrations |
 | Evals and comparison | Experiments, paired comparison with bootstrap 95% intervals, expectations and a CI gate | Datasets, experiments, evaluators | Experiments, comparison, scorers, CI integration |
 | Customer-ready report | Markdown/HTML report that states its own gaps | Not a built-in deliverable (UI views) | Not a built-in deliverable (UI views) |
-| Playground, prompt management | No | Yes | Yes |
+| Playground, prompt management | No web playground: `cerebro rerun` re-sends logged calls with a new prompt or model and compares; no prompt management | Yes | Yes |
+| Human labels | `cerebro annotate`: CSV for a domain expert, agreement and kappa per check | Annotations in the UI | Human review in the UI |
 | Multi-user server, auth, retention | No: one user, one file, no authentication | Yes (self-hosted server with auth) | Yes |
 | Scale | One SQLite file; hundreds of thousands of spans on one machine | Server with a database backend | Hosted |
 

@@ -217,6 +217,12 @@ def make_handler(store: Store, bind_host: str = "127.0.0.1"):
                     ds = Dataset(q["project"], q["name"], store)
                     _json(self, {"records": ds.records(q.get("version")), "version": ds.version,
                                  "snapshots": store.dataset_snapshots(ds.id)})
+                elif p == "/api/triage":
+                    from . import triage as T
+                    _json(self, T.run(store, q["project"]))
+                elif p == "/api/sessions":
+                    from . import sessions as SS
+                    _json(self, SS.run(store, q["project"], q.get("by", "session")))
                 elif p == "/api/patterns":
                     _json(self, P.run(store, q["project"], experiment_id=q.get("experiment"),
                                       save=False))

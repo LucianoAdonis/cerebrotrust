@@ -98,6 +98,15 @@ Two findings from the sims are now handled in code:
 - A scorer run on a row with no recorded output passed it. It is now
   unmeasured, for imported and proxy rows alike.
 
+## After the import
+
+`cerebro triage` reads the imported traces with no scorer and lists failing
+tool and API calls, malformed ids, long loops, token outliers and blind spots.
+On the Saltmarsh import it named the 404s and said why: "ids in these failing
+calls look like '19999'; successful calls to the same path use ids like
+'SHP-10003'". `cerebro sessions --by user` groups requests by the `user.id` the
+app recorded.
+
 ## Caveats
 
 - Tempo makes new traces searchable after a short delay (about a minute in

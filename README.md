@@ -116,7 +116,9 @@ the point is the shape of the work. The report is in
 | Beat what people do today | `import_outputs` / `cerebro import-outputs`: the team's recorded answers become an experiment, scored by the same scorers, with handle time and cost per case |
 | Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals (flagged when within noise), critical cases newly failing, latency and cost |
 | Agree what good enough means | `cerebrotrust.toml` expectations (thresholds, budgets, regressions, a critical-case veto, pass^k) and `cerebro gate` for CI, which can write its result as a pull-request comment (`--markdown`, workflow in `playbooks/templates/eval-gate.yml`) |
-| Find what to fix | Online scoring of production logs, failure pattern discovery with evidence |
+| Find what to fix | `cerebro triage` over raw traces with no scorer (failing tool and API calls, malformed ids, long loops, token outliers, blind spots); online scoring of production logs; failure pattern discovery with evidence; `cerebro sessions` per conversation or user |
+| Trust the checks | `cerebro annotate`: the customer's expert labels a CSV in a spreadsheet; agreement and kappa per check, with the cases where expert and scorer disagree |
+| Try a fix on real failures | `cerebro rerun --failing CHECK --system-file new.txt --model M`: logged calls re-sent, both sides scored, compared and reportable |
 | Tell people | Markdown/HTML reports that state their own gaps |
 | Let an agent do the work | MCP server over the store, plus ten skills (one per step of the FDE method) served as a Claude Code plugin, MCP prompts and a `/.well-known/agent-skills` index |
 | Run evals without touching live systems | `cerebro replay`: a mock MCP server answering from recorded production tool calls |
@@ -158,13 +160,14 @@ Full comparison, sources and the cases where you should pick the others:
   or internal API that fails leaves no trace unless you wrap that function with
   `@traced`, or import the app's own traces (`cerebro import`), which carry its
   HTTP calls.
-- **It finds what scorers flag.** Over-promising, instructions planted in
-  retrieved data, wrong-language answers and cost spikes need a scorer you
-  write (an LLM rubric works); pattern discovery groups failures, it does not
-  invent checks.
+- **Beyond what triage counts, it finds what scorers flag.** `cerebro triage`
+  needs no scorer for failing calls, loops and token outliers; over-promising,
+  instructions planted in retrieved data and wrong-language answers still need
+  a scorer you write (an LLM rubric works).
 - **One user, one machine.** No authentication, no multi-user server, no
   retention policy, SQLite only. Bind the viewer to localhost (the default).
-- **No playground or prompt management.**
+- **No web playground or prompt management.** `cerebro rerun` re-sends logged
+  calls with a changed prompt or model from the command line.
 - **No compliance certification.** It helps you keep data local; it is not
   certified for anything.
 

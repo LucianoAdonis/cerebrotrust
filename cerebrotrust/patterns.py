@@ -70,7 +70,7 @@ def _facets(span: dict) -> dict[str, str]:
     md = span.get("metadata") or {}
     out = {}
     for k, v in md.items():
-        if k in ("score_details", "trial") or isinstance(v, (dict, list)):
+        if k in ("score_details", "trial", "io_from", "cost_note") or isinstance(v, (dict, list)):
             continue
         if v is not None and len(str(v)) <= 60:
             out[k] = str(v)
