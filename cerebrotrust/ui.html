@@ -45,7 +45,7 @@ const short = (v, n=90) => { const t = v == null ? '' : (typeof v === 'string' ?
 const pct = v => v == null ? 'n/a' : (v * 100).toFixed(1) + '%';
 const num = (v, d=3) => v == null ? 'n/a' : (+v).toFixed(d);
 const api = async (p, opt) => { const r = await fetch(p, {...(opt || {}), headers: {'content-type': 'application/json', ...((opt || {}).headers || {})}}); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
-const TABS = ['Logs', 'Experiments', 'Datasets', 'Patterns', 'SQL'];
+const TABS = ['Logs', 'Sessions', 'Experiments', 'Datasets', 'Patterns', 'SQL'];
 let tab = 'Logs', project = null, pick = [];
 
 function scoreCells(scores) {
@@ -66,7 +66,7 @@ async function init() {
 async function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   $('#detail').innerHTML = '<div class="empty">Select a row.</div>';
-  try { await ({Logs: logs, Experiments: experiments, Datasets: datasets, Patterns: patternsTab, SQL: sql})[tab](); }
+  try { await ({Logs: logs, Sessions: sessionsTab, Experiments: experiments, Datasets: datasets, Patterns: patternsTab, SQL: sql})[tab](); }
   catch (e) { $('#list').innerHTML = `<div class="empty bad">${esc(e.message)}</div>`; }
 }
 
@@ -75,7 +75,7 @@ async function logs() {
   if (!rows.length) { $('#list').innerHTML = '<div class="empty">No logs yet. Run your app with tracing or through <code>cerebro proxy</code>.</div>'; return; }
   $('#list').innerHTML = `<table><tr><th>When</th><th>Name</th><th>Input</th><th>Latency</th><th>Scores</th></tr>` +
     rows.map(r => `<tr class="click" data-t="${esc(r.trace_id)}"><td class="muted">${new Date(r.created * 1000).toLocaleTimeString()}</td>
-      <td>${esc(r.name)}${r.error ? ' <span class="pill bad">error</span>' : ''}</td><td class="trunc">${esc(short(r.input))}</td>
+      <td>${esc(r.name)}${r.error ? ' <span class="pill bad">error</span>' : ''}${(r.tags || []).includes('content:absent') || (r.input == null && r.output == null) ? ' <span class="pill muted" title="the source recorded no prompt or answer">no content</span>' : ''}</td><td class="trunc">${esc(short(r.input))}</td>
       <td>${num((r.metrics || {}).latency_s, 2)}s</td><td>${scoreCells(r.scores)}</td></tr>`).join('') + '</table>';
   $('#list').onclick = e => { const tr = e.target.closest('tr[data-t]'); if (tr) { selRow(tr); trace(tr.dataset.t); } };
 }
@@ -176,14 +176,26 @@ async function datasets() {
       <table><tr><th>Input</th><th>Expected</th><th>Tags</th></tr>${d.records.map(r => `<tr><td>${esc(short(r.input, 120))}</td><td>${esc(short(r.expected, 120))}</td><td>${(r.tags || []).map(t => `<span class="pill">${esc(t)}</span>`).join('')}</td></tr>`).join('')}</table>`; };
 }
 
+async function sessionsTab() {
+  const res = await api(`/api/sessions?project=${encodeURIComponent(project)}&by=${enc(window.sessBy || 'session')}`);
+  const by = res.by, g = res.groups;
+  $('#list').innerHTML = `<div style="padding:10px">Group by: <select id="sby"><option value="session">session</option><option value="user">user</option></select> <span class="muted">${esc(res['requests_without_' + by])} of ${esc(res.requests_read)} requests carry no ${esc(by)} id</span></div>` +
+    (g.length ? `<table><tr><th>${esc(by)}</th><th>Requests</th><th>Failing</th><th>First failure</th><th>Checks failed</th></tr>${g.map((x, i) => `<tr class="click" data-i="${i}"><td class="trunc">${esc(x[by])}</td><td>${esc(x.requests)}</td><td class="${x.failing_requests ? 'bad' : ''}">${esc(x.failing_requests)}${x.ended_on_failure ? ' <span class="pill bad">ended on failure</span>' : ''}</td><td>${x.first_failure_at_turn == null ? '–' : 'turn ' + esc(x.first_failure_at_turn)}</td><td>${esc((x.failing_checks || []).join(', '))}</td></tr>`).join('')}</table>`
+      : `<div class="empty">No request carries a ${esc(by)} id. The proxy reads <code>x-cerebro-session</code> and <code>x-cerebro-user</code> headers; imports read <code>session.id</code> and <code>user.id</code>.</div>`);
+  $('#sby').value = by; $('#sby').onchange = () => { window.sessBy = $('#sby').value; sessionsTab(); };
+  $('#list').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; selRow(tr); const x = g[+tr.dataset.i];
+    $('#detail').innerHTML = `<h2>${esc(by)} ${esc(x[by])}</h2><div class="muted">${esc(x.requests)} requests · cost ${x.cost_usd == null ? 'unknown' : '$' + esc(x.cost_usd)}</div><h3>Requests in order</h3>${x.trace_ids.map((t, i) => `<div class="click" style="cursor:pointer;margin:4px 0" data-t="${esc(t)}">turn ${i + 1}: <code>${esc(t)}</code></div>`).join('')}`;
+    $('#detail').onclick = ev => { const el = ev.target.closest('[data-t]'); if (el) { $('#detail').onclick = null; trace(el.dataset.t); } }; };
+}
+
 async function patternsTab() {
   const exps = await api(`/api/experiments?project=${encodeURIComponent(project)}`);
-  $('#list').innerHTML = `<div style="padding:10px">Scope: <select id="scope"><option value="">production logs</option>${exps.map(e => `<option value="${esc(e.id)}">experiment ${esc(e.name)}</option>`).join('')}</select></div><div id="plist"></div>`;
+  $('#list').innerHTML = `<div style="padding:10px">Scope: <select id="scope"><option value="">production logs (scored)</option><option value="__triage">raw traces (no scorer needed)</option>${exps.map(e => `<option value="${esc(e.id)}">experiment ${esc(e.name)}</option>`).join('')}</select></div><div id="plist"></div>`;
   const load = async () => {
-    const v = $('#scope').value; const f = await api(`/api/patterns?project=${encodeURIComponent(project)}${v ? '&experiment=' + enc(v) : ''}`);
-    $('#plist').innerHTML = f.length ? `<table><tr><th>Finding</th><th>Rows</th><th>Severity</th></tr>${f.map((x, i) => `<tr class="click" data-i="${i}"><td>${esc(x.title)}</td><td>${esc(x.count)} (${Math.round(x.share * 100)}%)</td><td class="${x.severity === 'high' ? 'bad' : x.severity === 'medium' ? 'warn' : 'muted'}">${esc(x.severity)}</td></tr>`).join('')}</table>` : '<div class="empty">No recurring failure found in this scope (scored rows only).</div>';
+    const v = $('#scope').value; const f = await api(v === '__triage' ? `/api/triage?project=${encodeURIComponent(project)}` : `/api/patterns?project=${encodeURIComponent(project)}${v ? '&experiment=' + enc(v) : ''}`);
+    $('#plist').innerHTML = f.length ? `<table><tr><th>Finding</th><th>Rows</th><th>Severity</th></tr>${f.map((x, i) => `<tr class="click" data-i="${i}"><td>${esc(x.title)}</td><td>${esc(x.count)} (${Math.round(x.share * 100)}%)</td><td class="${x.severity === 'high' ? 'bad' : x.severity === 'medium' ? 'warn' : 'muted'}">${esc(x.severity)}</td></tr>`).join('')}</table>` : '<div class="empty">No recurring failure found in this scope.</div>';
     $('#plist').onclick = e => { const tr = e.target.closest('tr[data-i]'); if (!tr) return; selRow(tr); const x = f[+tr.dataset.i];
-      $('#detail').innerHTML = `<h2>${esc(x.title)}</h2><h3>Brief (copy for an agent)</h3><pre>${esc(x.brief)}</pre><h3>Evidence</h3>${x.evidence.map(ev => `<div class="click" style="cursor:pointer;margin:6px 0" data-t="${esc(ev.trace_id)}"><b>${esc(short(ev.input, 140))}</b><pre>${esc(short(ev.output, 400))}</pre></div>`).join('')}`;
+      $('#detail').innerHTML = `<h2>${esc(x.title)}</h2><h3>Brief (copy for an agent)</h3><pre>${esc(x.brief)}</pre><h3>Evidence</h3>${x.evidence.map(ev => `<div class="click" style="cursor:pointer;margin:6px 0" data-t="${esc(ev.trace_id)}"><b>${esc(short(ev.input !== undefined ? ev.input : ev.name, 140))}</b><pre>${esc(short(ev.output !== undefined ? ev.output : ev.error, 400))}</pre></div>`).join('')}`;
       $('#detail').onclick = ev => { const el = ev.target.closest('[data-t]'); if (el) { $('#detail').onclick = null; trace(el.dataset.t); } }; };
   };
   $('#scope').onchange = load; load();

@@ -27,6 +27,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__
+from . import annotate as A
+from . import sessions as SS
+from . import triage as T
 from . import expectations as X
 from . import online
 from . import patterns as P
@@ -60,6 +63,17 @@ TOOLS = [
     _tool("find_patterns", "Find recurring failure patterns in scored production logs, or in one "
           "experiment. Returns findings with evidence span ids and a suggested next step.",
           {"project": S, "experiment": S, "threshold": {"type": "number"}}, ["project"]),
+    _tool("triage_traces", "Group what goes wrong in a project's raw traces with no scorer "
+          "needed: failing tool/API/model calls (noting ids sent in the wrong format), long "
+          "model loops, repeated tool calls, prompt-token outliers, slow traces, and model calls "
+          "recorded without content. Returns findings with evidence trace ids.",
+          {"project": S, "limit": {"type": "integer"}}, ["project"]),
+    _tool("list_sessions", "Requests grouped by session or user: requests, failing requests, "
+          "the turn of the first failure, and whether the session ended on a failure.",
+          {"project": S, "by": {"type": "string", "enum": ["session", "user"]}}, ["project"]),
+    _tool("label_agreement", "How well each automatic check agrees with human labels imported "
+          "with `cerebro annotate import`: agreement, Cohen's kappa and disagreeing cases.",
+          {"project": S}, ["project"]),
     _tool("get_trace", "Get every span of one trace (the full call tree).", {"trace_id": S},
           ["trace_id"]),
     _tool("list_datasets", "List datasets of a project with their current version.",
@@ -142,6 +156,9 @@ def handlers(store: Store) -> dict[str, Callable[..., Any]]:
             compare(store, base, comparison), max_rows),
         "find_patterns": lambda project, experiment=None, threshold=0.75: P.run(
             store, project, experiment_id=experiment, threshold=threshold, save=False),
+        "triage_traces": lambda project, limit=2000: T.run(store, project, limit=limit),
+        "list_sessions": lambda project, by="session": SS.run(store, project, by),
+        "label_agreement": lambda project: A.agreement(store, project),
         "get_trace": lambda trace_id: store.trace(trace_id),
         "list_datasets": lambda project: store.list_datasets(project),
         "dataset_records": lambda project, name, version=None: Dataset(

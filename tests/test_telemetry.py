@@ -250,7 +250,7 @@ class Importers(unittest.TestCase):
     def test_score_logs_does_not_pass_blank_output(self):
         importers.import_file(self.store, str(FX / "collector_export.jsonl"), "p")
         res = online.score_logs(self.store, "p", ["no_pii"], limit=100)
-        self.assertGreater(res["unmeasured_no_output"], 0)
+        self.assertGreater(res["rows_without_output"], 0)
         blank = self.store.query("select scores from spans where parent_id is null and output is null")
         self.assertTrue(blank and all(r["scores"] == {"no_pii": None} for r in blank))
 

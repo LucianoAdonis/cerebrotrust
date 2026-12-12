@@ -25,6 +25,25 @@ Ask, in this order, and stop at the first "no":
 7. Has it run on live cases next to the current process? If not: **step 10**.
 8. Is it live? If not: **steps 11 and 12**. If yes: **step 13**.
 
+## When the app is already live: import first, proxy second
+
+Most engagements start with an app in production that is already traced. Use
+what exists before asking anyone to change anything:
+
+1. **Import** with read-only access: `cerebro import tempo` or
+   `cerebro import datadog` (see the `cerebrotrust-instrument` skill, approach F).
+2. **Triage** the raw traces: `cerebro triage`. It needs no scorer and shows
+   failing tool and API calls, long loops, token outliers and blind spots.
+3. **Proxy** only the apps triage lists as blind spots (model calls with no
+   recorded content), so scorers can read them.
+4. **Score and group**: `cerebro score-logs`, `cerebro patterns`,
+   `cerebro sessions`.
+5. **Calibrate** the checks with the customer's expert before trusting them:
+   `cerebro annotate export`, they label it in a spreadsheet,
+   `cerebro annotate import`, then `cerebro annotate agreement`.
+6. **Try fixes on real failures**: `cerebro rerun --failing CHECK --system-file
+   new_prompt.txt --model ...`, then the report.
+
 ## The steps and their skills
 
 | # | Step | Skill | What the tooling has to do |

@@ -478,6 +478,94 @@ def cmd_import(args, cfg) -> int:
     return 0
 
 
+def cmd_triage(args, cfg) -> int:
+    from . import triage as T
+    findings = T.run(get_store(), _project(args, cfg), limit=args.limit)
+    if args.json:
+        _print(findings, True)
+        return 0
+    if not findings:
+        print(f"No recurring problem in the raw traces of project {_project(args, cfg)!r}.")
+        return 0
+    for f in findings:
+        if f["severity"] == "info" and not args.all:
+            continue
+        print(f"[{f['severity'].upper()}] {f['title']}")
+        if f.get("detail"):
+            print(f"  {f['detail']}")
+        print(f"  traces: {', '.join(sorted({str(e['trace_id'])[:16] for e in f['evidence']}))}")
+        print(f"  next: {f['suggested_fix']}\n")
+    hidden = sum(1 for f in findings if f["severity"] == "info")
+    if hidden and not args.all:
+        print(f"({hidden} token profiles not shown; --all to include them)")
+    return 0
+
+
+def cmd_sessions(args, cfg) -> int:
+    from . import sessions as SS
+    res = SS.run(get_store(), _project(args, cfg), by=args.by, limit=args.limit)
+    if args.json:
+        _print(res, True)
+        return 0
+    by = res["by"]
+    print(f"{len(res['groups'])} {by}s; {res['requests_without_' + by]} of {res['requests_read']} "
+          f"requests carry no {by} id")
+    for g in res["groups"][:args.top]:
+        flag = "  ENDED ON FAILURE" if g["ended_on_failure"] else ""
+        first = f", first failure at turn {g['first_failure_at_turn']}" if g["failing_requests"] else ""
+        print(f"  {g[by]:<24} {g['requests']:>3} requests, {g['failing_requests']} failing"
+              f"{first} {', '.join(g['failing_checks'])}{flag}")
+    return 0
+
+
+def cmd_annotate(args, cfg) -> int:
+    from . import annotate as A
+    store, project = get_store(), _project(args, cfg)
+    try:
+        if args.action == "export":
+            res = A.export(store, project, args.out or "labels.csv", args.check, args.n,
+                           args.experiment, mix=not args.random)
+            res["next"] = ("send the CSV to the reviewer; they fill the label: columns with pass/fail; "
+                           f"then: cerebro annotate import {res['out']} --reviewer NAME")
+        elif args.action == "import":
+            if not args.file or not args.reviewer:
+                raise UsageError("annotate import needs a CSV file and --reviewer NAME")
+            res = A.import_labels(store, args.file, args.reviewer)
+        else:
+            res = A.agreement(store, project)
+    except ValueError as e:
+        print(f"cerebro annotate: {e}", file=sys.stderr)
+        return 2
+    _print(res, True)
+    return 0
+
+
+def cmd_rerun(args, cfg) -> int:
+    from . import rerun as RR
+    specs = args.scorers or ((cfg.get("online") or {}).get("scorers")) or ["no_pii", "not_refused"]
+    try:
+        res = RR.run(get_store(), _project(args, cfg), args.model, specs,
+                     system=RR.read_system(args.system_file, args.system), span_ids=args.span,
+                     failing=args.failing, limit=args.limit, name=args.name)
+    except ValueError as e:
+        print(f"cerebro rerun: {e}", file=sys.stderr)
+        return 2
+    c = res["compare"]
+    if args.json:
+        _print(res, True)
+        return 0
+    print(f"reran {res['rows']} requests ({res['skipped_without_input']} skipped: no recorded "
+          f"model input)\n{res['base']} -> {res['comparison']}: {c['grade'].upper()}")
+    for n, s in c["scores"].items():
+        b, a = s["base"], s["comparison"]
+        print(f"  {n:<24} {'n/a' if b is None else f'{b * 100:.0f}%'} -> "
+              f"{'n/a' if a is None else f'{a * 100:.0f}%'}  fixed={s['improvements']} "
+              f"broke={s['regressions']}{'' if s.get('significant') or not s.get('diff') else '  (within noise)'}")
+    print(f"\nDetails: cerebro compare {res['base']} {res['comparison']}  |  "
+          f"cerebro report {res['comparison']} --base {res['base']}")
+    return 0
+
+
 def cmd_app(args, cfg) -> int:
     from . import app
     return app.run(get_store(), args.port, browser=args.browser, open_window=not args.no_window)
@@ -694,6 +782,52 @@ def build_parser() -> argparse.ArgumentParser:
                    help="keep content-less root spans empty instead of giving them the "
                         "trace's first model input and last model output")
     s.set_defaults(fn=cmd_import)
+
+    s = sub.add_parser("triage", help="group what goes wrong in raw traces (failing calls, loops, "
+                                      "token outliers, blind spots); no scorer needed")
+    s.add_argument("--project")
+    s.add_argument("--limit", type=int, default=2000, help="latest N requests")
+    s.add_argument("--all", action="store_true", help="include token profiles")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_triage)
+
+    s = sub.add_parser("sessions", help="requests grouped by session or user")
+    s.add_argument("--project")
+    s.add_argument("--by", choices=["session", "user"], default="session")
+    s.add_argument("--limit", type=int, default=5000)
+    s.add_argument("--top", type=int, default=20)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_sessions)
+
+    s = sub.add_parser("annotate", help="label cases in a spreadsheet and check scorers against "
+                                        "the labels")
+    s.add_argument("action", choices=["export", "import", "agreement"])
+    s.add_argument("file", nargs="?", help="import: the filled CSV")
+    s.add_argument("--project")
+    s.add_argument("--out", help="export: CSV path (default labels.csv)")
+    s.add_argument("--check", action="append", help="export: a check to label (repeatable; "
+                                                    "default: every score present)")
+    s.add_argument("-n", type=int, default=100, help="export: rows")
+    s.add_argument("--experiment", help="export: rows of this experiment instead of logs")
+    s.add_argument("--random", action="store_true",
+                   help="export: plain random sample instead of half failing, half passing")
+    s.add_argument("--reviewer", help="import: who labelled")
+    s.set_defaults(fn=cmd_annotate)
+
+    s = sub.add_parser("rerun", help="re-send logged model calls with a new prompt or model and "
+                                     "compare with what the app answered")
+    s.add_argument("--model", required=True, help="e.g. anthropic:claude-sonnet-5-5, local:qwen3")
+    s.add_argument("--system-file", help="new system prompt (default: the recorded one)")
+    s.add_argument("--system", help="new system prompt as text")
+    s.add_argument("--span", action="append", help="rerun these requests (repeatable)")
+    s.add_argument("--failing", action="append",
+                   help="rerun requests failing this check (repeatable)")
+    s.add_argument("--scorers", nargs="+", help="default: [online] scorers, else no_pii not_refused")
+    s.add_argument("--limit", type=int, default=50)
+    s.add_argument("--name", help="experiment name prefix (default rerun)")
+    s.add_argument("--project")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_rerun)
 
     s = sub.add_parser("app", help="open the viewer as a desktop app window")
     s.add_argument("--port", type=int, default=8765,

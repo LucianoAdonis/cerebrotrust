@@ -50,7 +50,8 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
                sample_rate: float = 1.0, seed: int | None = None) -> dict:
     fns = [parse_scorer_spec(s) for s in specs]
     rng = random.Random(seed)
-    scored = skipped = no_output = 0
+    scored = skipped = 0
+    blank: set[str] = set()
     for span in store.root_spans(project, source="log", limit=limit):
         if sample_rate < 1.0 and rng.random() > sample_rate:
             skipped += 1
@@ -64,7 +65,7 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
                 # nothing recorded (content capture off, redacted, or a failed call): the
                 # check is unmeasured, not passed
                 new[S.scorer_name(fn)] = None
-                no_output += 1
+                blank.add(span["id"])
                 continue
             for sc in S.run_scorer(fn, input=span.get("input"), output=span.get("output"),
                                    expected=span.get("expected"),
@@ -75,7 +76,7 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
             store.update_span_scores(span["id"], new)
             scored += 1
     return {"scored": scored, "sampled_out": skipped, "scorers": specs,
-            "unmeasured_no_output": no_output}
+            "rows_without_output": len(blank)}
 
 
 def _reads_output(fn) -> bool:
