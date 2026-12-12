@@ -66,6 +66,7 @@ async function init() {
 async function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === tab));
   $('#detail').innerHTML = '<div class="empty">Select a row.</div>';
+  $('#list').onclick = null; $('#detail').onclick = null;  // handlers from the previous tab
   try { await ({Logs: logs, Sessions: sessionsTab, Experiments: experiments, Datasets: datasets, Patterns: patternsTab, SQL: sql})[tab](); }
   catch (e) { $('#list').innerHTML = `<div class="empty bad">${esc(e.message)}</div>`; }
 }
