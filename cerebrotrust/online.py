@@ -14,6 +14,7 @@ row: sample before you turn them on for real traffic.
 
 from __future__ import annotations
 
+import inspect
 import random
 from typing import Callable
 
@@ -49,7 +50,7 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
                sample_rate: float = 1.0, seed: int | None = None) -> dict:
     fns = [parse_scorer_spec(s) for s in specs]
     rng = random.Random(seed)
-    scored = skipped = 0
+    scored = skipped = no_output = 0
     for span in store.root_spans(project, source="log", limit=limit):
         if sample_rate < 1.0 and rng.random() > sample_rate:
             skipped += 1
@@ -59,6 +60,12 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
         for fn in fns:
             if S.scorer_name(fn) in have:
                 continue
+            if span.get("output") is None and _reads_output(fn):
+                # nothing recorded (content capture off, redacted, or a failed call): the
+                # check is unmeasured, not passed
+                new[S.scorer_name(fn)] = None
+                no_output += 1
+                continue
             for sc in S.run_scorer(fn, input=span.get("input"), output=span.get("output"),
                                    expected=span.get("expected"),
                                    metadata=span.get("metadata") or {}, span=span):
@@ -67,4 +74,12 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
         if new:
             store.update_span_scores(span["id"], new)
             scored += 1
-    return {"scored": scored, "sampled_out": skipped, "scorers": specs}
+    return {"scored": scored, "sampled_out": skipped, "scorers": specs,
+            "unmeasured_no_output": no_output}
+
+
+def _reads_output(fn) -> bool:
+    try:
+        return "output" in inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return True

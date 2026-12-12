@@ -2,6 +2,9 @@
 
 - ``GET /``                     the viewer (logs, traces, experiments, datasets, patterns, SQL)
 - ``POST /v1/spans``            ingest ``{"spans": [...]}`` from any language (see sdk-js/)
+- ``POST /v1/traces``           OTLP/HTTP receiver (JSON or protobuf, gzip or not): point an
+  OpenTelemetry exporter or collector here. Project: ``?project=``, the
+  ``x-cerebro-project`` header, or each span's ``service.name``
 - ``GET /api/...``              JSON used by the viewer, also handy for scripts
 - ``POST /api/sql``             read-only SQL over the store
 - ``POST /api/feedback``        human review scores and comments on a span
@@ -28,7 +31,9 @@ can send to localhost is untrusted, so:
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
+import io
 import json
 import os
 import re
@@ -38,6 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from . import otel
 from . import patterns as P
 from . import pricing
 from . import report as R
@@ -49,6 +55,7 @@ from .store import Store, new_id
 
 UI = (Path(__file__).parent / "ui.html")
 LOOPBACK = {"127.0.0.1", "localhost", "::1", "[::1]"}
+MAX_OTLP_BYTES = 64 * 1024 * 1024  # after decompression
 REPORT_CSP = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
               "form-action 'none'; frame-ancestors 'none'")
 
@@ -59,7 +66,8 @@ def _ui_csp(html_text: str) -> str:
         "'sha256-" + base64.b64encode(hashlib.sha256(m.encode()).digest()).decode() + "'"
         for m in re.findall(r"<script>(.*?)</script>", html_text, re.S))
     return (f"default-src 'none'; script-src {hashes}; style-src 'unsafe-inline'; "
-            "connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
+            "connect-src 'self'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; "
+            "form-action 'none'; "
             "frame-ancestors 'none'")
 
 
@@ -181,6 +189,12 @@ def make_handler(store: Store, bind_host: str = "127.0.0.1"):
             try:
                 if p == "/":
                     _html(self, ui_text.encode(), ui_csp)
+                elif p == "/manifest.webmanifest":
+                    from .app import MANIFEST
+                    _send(self, json.dumps(MANIFEST).encode(), "application/manifest+json")
+                elif p in ("/icon-192.png", "/icon-512.png"):
+                    from .app import icon
+                    _send(self, icon(int(p[6:9])), "image/png")
                 elif p == "/api/projects":
                     _json(self, store.projects())
                 elif p == "/api/logs":
@@ -214,8 +228,35 @@ def make_handler(store: Store, bind_host: str = "127.0.0.1"):
             except (KeyError, ValueError) as e:
                 _json(self, {"error": str(e)}, 400)
 
+        def _otlp(self, ctype: str, query: str) -> None:
+            """OTLP/HTTP trace export. Answers in the request's encoding, as the spec asks."""
+            proto = ctype == "application/x-protobuf"
+            if not self._authorized():
+                _json(self, {"error": "unauthorized"}, 401)
+                return
+            n = int(self.headers.get("content-length") or 0)
+            if n > MAX_OTLP_BYTES:
+                _json(self, {"error": "body too large"}, 413)
+                return
+            body = self.rfile.read(n)
+            if (self.headers.get("content-encoding") or "").lower() == "gzip":
+                with gzip.GzipFile(fileobj=io.BytesIO(body)) as gz:
+                    body = gz.read(MAX_OTLP_BYTES + 1)
+                if len(body) > MAX_OTLP_BYTES:
+                    _json(self, {"error": "body too large"}, 413)
+                    return
+            q = urllib.parse.parse_qs(query)
+            project = (q.get("project") or [None])[0] or self.headers.get("x-cerebro-project")
+            payload = otel.decode_protobuf(body) if proto else json.loads(body or b"{}")
+            otel.ingest(store, otel.flatten(payload), project)
+            if proto:  # an empty ExportTraceServiceResponse
+                _send(self, b"", "application/x-protobuf")
+            else:
+                _json(self, {})
+
         def do_POST(self) -> None:
-            p = urllib.parse.urlsplit(self.path).path.rstrip("/")
+            url = urllib.parse.urlsplit(self.path)
+            p = url.path.rstrip("/")
             if not self._host_ok():
                 self._refuse(403, "host not allowed (set CEREBRO_ALLOWED_HOSTS to add one)")
                 return
@@ -223,6 +264,16 @@ def make_handler(store: Store, bind_host: str = "127.0.0.1"):
                 self._refuse(403, "cross-origin request refused")
                 return
             ctype = (self.headers.get("content-type") or "").split(";", 1)[0].strip().lower()
+            if p == "/v1/traces":
+                if ctype not in ("application/json", "application/x-protobuf"):
+                    self._refuse(415, "OTLP bodies must be application/json or "
+                                      "application/x-protobuf")
+                    return
+                try:
+                    self._otlp(ctype, url.query)
+                except (ValueError, OSError, EOFError) as e:
+                    _json(self, {"error": f"bad OTLP body: {e}"}, 400)
+                return
             if ctype != "application/json":
                 self._refuse(415, "POST bodies must be sent as content-type: application/json")
                 return

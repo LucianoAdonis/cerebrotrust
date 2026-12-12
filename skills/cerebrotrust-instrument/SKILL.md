@@ -32,6 +32,7 @@ Write down: language, how the endpoint is configured, streaming or not, where a
 | Python app, owner agrees to a 2-line change | **C. SDK wrapper**: `client = ct.wrap_anthropic(anthropic.Anthropic())` | 2 lines |
 | Need step-level spans (retrieval, tools) in the app itself | **D. Decorators**: `@ct.traced(span_type="tool")` on functions, `with ct.start_span(...)` on blocks | small, removable |
 | JS/TS or another language with a collector | `sdk-js/cerebrotrust.mjs` or POST `{"spans":[...]}` to `cerebro serve` at `/v1/spans` | small |
+| App already traced into Grafana Tempo, Datadog LLM Observability or an OTel collector | **F. Import its traces**: `cerebro import tempo --url ... --query '{ resource.service.name = "app" }'`, `cerebro import datadog --ml-app app`, or add `cerebro serve`'s `/v1/traces` as a second OTLP exporter. Check the summary: `llm_without_content` means content capture is off there, so proxy those apps too | none (read access) |
 | App already logs prompts and responses | **E. Import logs**: map each log line to a span and POST it to `/v1/spans` with `content-type: application/json` | none |
 
 A and B can be combined: the proxy records model calls, decorators add the steps.

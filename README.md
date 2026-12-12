@@ -98,6 +98,7 @@ the point is the shape of the work. The report is in
 | Use case | What you run |
 |---|---|
 | **First week at a customer.** It is in production; you may not change its code yet. | `cerebro proxy`, change one base-URL setting, then `cerebro score-logs` and `cerebro patterns` |
+| **They already trace it.** You have read access to Grafana Tempo or Datadog, not to the code. | `cerebro import tempo` or `cerebro import datadog`, then the same `score-logs` and `patterns` ([docs/telemetry.md](docs/telemetry.md)) |
 | **Model migration decision.** Move to model B, or to a local model? | One `Eval` per model on the same dataset version, `cerebro compare`, `cerebro report` |
 | **Locked-down environment.** No new services, no outbound data. | A 110 KB wheel with no dependencies and one SQLite file |
 | **Agreed quality bar in CI.** | `[expectations]` in `cerebrotrust.toml`, `cerebro gate --strict` |
@@ -109,7 +110,8 @@ the point is the shape of the work. The report is in
 | Need | Tool |
 |---|---|
 | Decide what to build first | `cerebro intake new` / `score`: every candidate use case answers the same fifteen questions and is routed build, delay, redirect, backlog, or undecided with the unknowns that decide it |
-| See what the app does | Tracing (`@traced`, spans, SDK wrappers, HTTP auto-patch), a **recording proxy** for any language, a JS SDK, a span collector, a web viewer |
+| See what the app does | Tracing (`@traced`, spans, SDK wrappers, HTTP auto-patch), a **recording proxy** for any language, a JS SDK, a span collector, a web viewer (`cerebro app` opens it as a desktop window) |
+| Use the telemetry they already have | `cerebro import tempo / datadog / file` and an OTLP/HTTP receiver (`/v1/traces`, JSON or protobuf); reads GenAI semantic conventions, OpenInference and OpenLLMetry ([docs/telemetry.md](docs/telemetry.md)) |
 | Know how good it is | Scorers (code checks, LLM judges, human review), versioned datasets with a held-out split, experiments with pass@k and pass^k over trials |
 | Beat what people do today | `import_outputs` / `cerebro import-outputs`: the team's recorded answers become an experiment, scored by the same scorers, with handle time and cost per case |
 | Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals (flagged when within noise), critical cases newly failing, latency and cost |
@@ -132,6 +134,11 @@ environment, a few days, and a written answer at the end.
 
 - **Zero-code tracing for any language.** Change the model base URL to the
   recording proxy. No SDK in their code, no OpenTelemetry collector.
+- **Or read the traces they already have.** Import from Grafana Tempo or
+  Datadog LLM Observability with read-only credentials, or point an OTLP
+  exporter at `cerebro serve`. Phoenix, Braintrust, Langfuse and LangSmith
+  accept OTLP too; on 2026-12-12 we found none that pulls existing traces out
+  of Tempo or Datadog.
 - **Nothing to stand up.** No server, database or account; `pip install` of a
   package with no dependencies (Phoenix 22.3.0 declares 53 base
   requirements).
@@ -147,8 +154,10 @@ Full comparison, sources and the cases where you should pick the others:
 
 ## What it does not do
 
-- **It sees model calls, not the rest of the app.** A tool or internal API
-  that fails leaves no trace unless you wrap that function with `@traced`.
+- **Through the proxy it sees model calls, not the rest of the app.** A tool
+  or internal API that fails leaves no trace unless you wrap that function with
+  `@traced`, or import the app's own traces (`cerebro import`), which carry its
+  HTTP calls.
 - **It finds what scorers flag.** Over-promising, instructions planted in
   retrieved data, wrong-language answers and cost spikes need a scorer you
   write (an LLM rubric works); pattern discovery groups failures, it does not

@@ -30,6 +30,8 @@ end. They change; check them before you quote them to a customer.
 | Install footprint | No runtime dependencies; wheel about 110 KB | `arize-phoenix` 22.3.0 declares 53 base requirements (FastAPI, gRPC, OpenTelemetry, pandas, pyarrow, among others) | Nothing to install for the platform; SDKs per language |
 | Price | Free | Free to self-host; Arize AX is the paid product | Starter $0 (1 GB processed data and 10k scores a month, 14-day retention); Pro $249 a month; Enterprise custom |
 | Getting traces from an app you cannot edit | Recording proxy: change the model base URL, any language. Or patch HTTP from outside the code | OpenTelemetry and OpenInference auto-instrumentation, which runs in the app's process | SDK wrappers and integrations in the app's code |
+| Traces the team already has | `cerebro import tempo` / `datadog` / `file` with read-only credentials; OTLP/HTTP receiver at `/v1/traces` | OTLP receiver (gRPC and HTTP) | OTLP endpoint |
+| Desktop | `cerebro app`: the local viewer in a browser app window, installable | Local server in the browser (`phoenix serve`) | Web app |
 | Integrations | Anthropic and OpenAI-compatible SDKs, `urllib`/`httpx`, a Node SDK, any language through the proxy | Many frameworks through OpenInference; Python, TypeScript, Java and Go packages | SDKs in several languages and framework integrations |
 | Evals and comparison | Experiments, paired comparison with bootstrap 95% intervals, expectations and a CI gate | Datasets, experiments, evaluators | Experiments, comparison, scorers, CI integration |
 | Customer-ready report | Markdown/HTML report that states its own gaps | Not a built-in deliverable (UI views) | Not a built-in deliverable (UI views) |
@@ -66,9 +68,12 @@ seven companies (2026-12-10, before the 0.2 fixes) it scored between 0.27 and
   ("we'll waive the fees"), instructions planted in retrieved data or tool
   results, answers in the wrong language, cost spikes against earlier
   traffic. Pattern discovery only groups what scorers already flagged.
-- **Not visible at all:** a tool or internal API call that fails, unless you
-  wrap that function with `@traced`. Cerebrotrust sees model calls, not the
-  rest of the app.
+- **Not visible through the proxy:** a tool or internal API call that fails,
+  unless you wrap that function with `@traced`. Imported traces do show them
+  when the app's HTTP calls are instrumented: on 2026-12-12 a Tempo import of
+  a fauxco agent showed 13 failing internal API calls and 9 404s on ids sent
+  without their prefix, both invisible to the proxy on the same traffic
+  ([telemetry.md](telemetry.md#what-we-measured-2026-12-12)).
 
 These numbers describe simulated apps; they say what an analyst can find
 with the tool, not how good any model is.
@@ -79,4 +84,6 @@ with the tool, not how good any model is.
 - Phoenix license and self-hosting: https://arize.com/docs/phoenix/self-hosting/license
 - `arize-phoenix` on PyPI (version and requirements, read through the JSON API): https://pypi.org/project/arize-phoenix/
 - Braintrust plans and limits: https://www.braintrust.dev/docs/plans-and-limits
+- Phoenix OTLP ports (read 2026-12-12): https://arize.com/docs/phoenix/self-hosting/deployment-options/terminal
+- Braintrust OpenTelemetry ingest (read 2026-12-12): https://docs.braintrust.dev/integrations/sdk-integrations/opentelemetry/send-traces-and-logs
 - Cerebrotrust feature-by-feature against Braintrust's docs: [braintrust-comparison.md](braintrust-comparison.md)
