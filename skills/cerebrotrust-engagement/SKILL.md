@@ -33,7 +33,7 @@ what exists before asking anyone to change anything:
 1. **Import** with read-only access: `cerebro import tempo` or
    `cerebro import datadog` (see the `cerebrotrust-instrument` skill, approach F).
 2. **Triage** the raw traces: `cerebro triage`. It needs no scorer and shows
-   failing tool and API calls, long loops, token outliers and blind spots.
+   failing tool and API calls, long loops, token outliers, the same context in every call, and blind spots.
 3. **Proxy** only the apps triage lists as blind spots (model calls with no
    recorded content), so scorers can read them.
 4. **Score and group**: `cerebro score-logs`, `cerebro patterns`,

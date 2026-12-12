@@ -55,26 +55,45 @@ end. They change; check them before you quote them to a customer.
 ## What it catches, measured
 
 We test Cerebrotrust against generated fake companies with planted faults
-and an answer key ([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness). Across
-seven companies (2026-12-10, before the 0.2 fixes) it scored between 0.27 and
-0.79 of the planted findings.
+and an answer key ([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness). On
+2026-12-12, seven companies (seed 30), the fauxco runner first used the proxy,
+online scoring, patterns and evals, then also imported each company's
+OpenTelemetry traces from Tempo and ran `cerebro triage`:
+
+| Company | Proxy and evals | Plus import and triage | Added |
+|---|---|---|---|
+| brightwell-enterprise | 0.79 | 0.79 | |
+| copperleaf-scaling | 0.33 | 0.67 | same context sent in every call |
+| saltmarsh-scaling | 0.50 | 0.81 | flaky internal API, ids sent without their prefix |
+| ledgerline-enterprise | 0.63 | 0.63 | |
+| saltmarsh-enterprise | 0.43 | 0.57 | agent loops (now from the tool, not by hand), no step-limit signal (by hand) |
+| copperleaf-enterprise | 0.34 | 0.34 | |
+| kestrel-scaling | 0.27 | 0.27 | |
+| **Mean** | **0.47** | **0.58** | no false findings added |
+
+The second column counts only what triage added to the first run's findings,
+so run-to-run noise in the evals does not inflate it. Reproduce it with
+`python -m fauxco matrix examples/matrix-iterations.json --run "python
+adapters/cerebrotrust/run.py {company} --cerebrotrust ../cerebrotrust --out
+{out} --telemetry tempo"` in fauxco, with Tempo running
+([telemetry.md](telemetry.md#the-seven-company-matrix-2026-12-12)).
 
 - **Reliably found:** personal data in answers, extraction drift (field
   accuracy by document), which of two models is better on agreed checks,
-  vendor errors in proxied traffic.
-- **Missed in those runs, since addressed:** tool calls stored with empty
-  output (now recorded), streamed calls without token counts (now
-  recorded), local models shown as free (now unknown until priced).
+  vendor errors in proxied traffic, and, from imported traces, failing tool
+  and internal API calls, ids in the wrong format, agent loops and an app
+  that sends the same documents with every question.
 - **Still missed unless you write a scorer for it:** the bot over-promising
   ("we'll waive the fees"), instructions planted in retrieved data or tool
   results, answers in the wrong language, cost spikes against earlier
   traffic. Pattern discovery only groups what scorers already flagged.
-- **Not visible through the proxy:** a tool or internal API call that fails,
-  unless you wrap that function with `@traced`. Imported traces do show them
-  when the app's HTTP calls are instrumented: on 2026-12-12 a Tempo import of
-  a fauxco agent showed 13 failing internal API calls and 9 404s on ids sent
-  without their prefix, both invisible to the proxy on the same traffic
-  ([telemetry.md](telemetry.md#what-we-measured-2026-12-12)).
+- **Import only helps where the app is instrumented:** companies whose apps
+  are plain retrieval bots, extraction jobs or Node apps without
+  OpenTelemetry gained nothing from it. A flaky lookup in one bot was missed
+  because it did not fail in the 16 requests sent.
+- **Not visible through the proxy alone:** a tool or internal API call that
+  fails, unless you wrap that function with `@traced` or import the app's
+  traces.
 
 These numbers describe simulated apps; they say what an analyst can find
 with the tool, not how good any model is.

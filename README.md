@@ -116,7 +116,7 @@ the point is the shape of the work. The report is in
 | Beat what people do today | `import_outputs` / `cerebro import-outputs`: the team's recorded answers become an experiment, scored by the same scorers, with handle time and cost per case |
 | Decide between models or prompts | Row-by-row comparison with improvements, regressions, 95% intervals (flagged when within noise), critical cases newly failing, latency and cost |
 | Agree what good enough means | `cerebrotrust.toml` expectations (thresholds, budgets, regressions, a critical-case veto, pass^k) and `cerebro gate` for CI, which can write its result as a pull-request comment (`--markdown`, workflow in `playbooks/templates/eval-gate.yml`) |
-| Find what to fix | `cerebro triage` over raw traces with no scorer (failing tool and API calls, malformed ids, long loops, token outliers, blind spots); online scoring of production logs; failure pattern discovery with evidence; `cerebro sessions` per conversation or user |
+| Find what to fix | `cerebro triage` over raw traces with no scorer (failing tool and API calls, malformed ids, long loops, token outliers, the same context sent in every call, blind spots); online scoring of production logs; failure pattern discovery with evidence; `cerebro sessions` per conversation or user |
 | Trust the checks | `cerebro annotate`: the customer's expert labels a CSV in a spreadsheet; agreement and kappa per check, with the cases where expert and scorer disagree |
 | Try a fix on real failures | `cerebro rerun --failing CHECK --system-file new.txt --model M`: logged calls re-sent, both sides scored, compared and reportable |
 | Tell people | Markdown/HTML reports that state their own gaps |
@@ -172,9 +172,11 @@ Full comparison, sources and the cases where you should pick the others:
   certified for anything.
 
 We test it against generated companies with planted faults
-([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness): before the 0.2 fixes it
-found 27% to 79% of planted findings per company. What it caught and missed
-is in [docs/why-cerebrotrust.md](docs/why-cerebrotrust.md#what-it-catches-measured).
+([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness). On seven companies
+the proxy and evals found 27% to 79% of planted findings (mean 47%); adding the
+companies' own OpenTelemetry traces through `cerebro import tempo` and
+`cerebro triage` raised the mean to 58%, with no false findings. What it caught
+and missed is in [docs/why-cerebrotrust.md](docs/why-cerebrotrust.md#what-it-catches-measured).
 
 ## On your own app
 

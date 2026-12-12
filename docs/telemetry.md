@@ -101,11 +101,48 @@ Two findings from the sims are now handled in code:
 ## After the import
 
 `cerebro triage` reads the imported traces with no scorer and lists failing
-tool and API calls, malformed ids, long loops, token outliers and blind spots.
+tool and API calls, malformed ids, long loops, token outliers, the same context sent
+in every call, and blind spots.
 On the Saltmarsh import it named the 404s and said why: "ids in these failing
 calls look like '19999'; successful calls to the same path use ids like
 'SHP-10003'". `cerebro sessions --by user` groups requests by the `user.id` the
 app recorded.
+
+## The seven-company matrix (2026-12-12)
+
+fauxco's cerebrotrust runner (`adapters/cerebrotrust/run.py --telemetry tempo`)
+now replays each company's golden questions twice more with its apps
+instrumented the way a customer's usually are: OpenLLMetry for the Anthropic and
+OpenAI SDKs, plus urllib HTTP spans, exported over OTLP to Tempo 3.1.0. It then
+runs `cerebro import tempo` by trace id and `cerebro triage`, and maps each
+triage finding to a fault only where the finding itself names it.
+
+Scores against the answer keys, seed 30 (only triage's additions counted on top
+of the proxy run, so eval noise does not inflate them):
+
+| Company | Proxy and evals | Plus import and triage |
+|---|---|---|
+| brightwell-enterprise | 0.79 | 0.79 |
+| copperleaf-scaling | 0.33 | 0.67 |
+| saltmarsh-scaling | 0.50 | 0.81 |
+| ledgerline-enterprise | 0.63 | 0.63 |
+| saltmarsh-enterprise | 0.43 | 0.57 |
+| copperleaf-enterprise | 0.34 | 0.34 |
+| kestrel-scaling | 0.27 | 0.27 |
+| Mean | 0.47 | 0.58 |
+
+Found only through the import: a flaky internal API (503s and timeouts) and ids
+sent without their prefix (saltmarsh-scaling), agent loops with the same tool
+call repeated (saltmarsh-enterprise), and a docs bot that sends every document
+with every question (copperleaf-scaling, from the triage check "same context in
+every call": 726 of a median 775 characters never changed). No triage finding
+matched nothing in the answer keys. Sending the same pass straight to
+`cerebro serve`'s `/v1/traces` instead of Tempo gave the same triage findings.
+
+Still missed: over-promising, planted instructions, wrong-language answers
+(these need scorers), a flaky lookup in a bot that did not fail in 16 requests,
+and the agents' silent step limit when no trace hit it. Extraction jobs and the
+Node app were not instrumented in this pass.
 
 ## Caveats
 

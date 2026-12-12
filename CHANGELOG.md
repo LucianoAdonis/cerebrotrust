@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-12)
 
 From the competitor review's recommendations:
 
@@ -8,7 +8,8 @@ From the competitor review's recommendations:
   failing tool, API and model calls by path (ids folded) and error, with a note
   when failing calls send ids in a different format from successful ones; long
   model loops; repeated tool calls; prompt-token outliers and a token profile per
-  app; slow traces; model calls with no content or tokens. Also in the viewer
+  app; apps that send the same long context in every call; slow traces; model
+  calls with no content or tokens. Also in the viewer
   (Patterns, "raw traces") and MCP (`triage_traces`).
 - `cerebro sessions` and a Sessions tab: requests per session or user, failing
   requests, turn of the first failure, sessions that ended on a failure. MCP
