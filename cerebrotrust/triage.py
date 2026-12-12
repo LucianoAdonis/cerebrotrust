@@ -12,7 +12,8 @@ scorer at all:
 - **long loops**: traces with many more model calls than the app's median, and
   identical tool calls repeated inside one trace;
 - **token profile**: prompt tokens per app and model, with calls far above
-  their group's median;
+  their group's median, and apps whose user message starts with the same long
+  context in every call (it sends all documents instead of retrieving);
 - **slow traces**: the slowest traces and which span type their time went to;
 - **blind spots**: model calls recorded without content or without token
   counts, so the analyst knows what scorers will not see.
@@ -25,6 +26,7 @@ numbers are counts over the window read; nothing here is a judgment of quality.
 from __future__ import annotations
 
 import json
+import os
 import re
 import statistics
 import urllib.parse
@@ -63,6 +65,17 @@ def target(span: dict) -> tuple[str, list[str]]:
         return f"{method} {parts.netloc}{'/'.join(segs)}".strip(), ids
     md = span.get("metadata") or {}
     return (md.get("tool_name") or md.get("model") or span.get("name") or "span"), []
+
+
+def _first_user_text(inp: Any) -> str | None:
+    msgs = inp.get("messages") if isinstance(inp, dict) else inp if isinstance(inp, list) else None
+    for m in msgs or []:
+        if isinstance(m, dict) and m.get("role") == "user":
+            c = m.get("content")
+            if isinstance(c, list):
+                c = "".join(b.get("text", "") for b in c if isinstance(b, dict))
+            return c if isinstance(c, str) else None
+    return None
 
 
 def _norm_error(err: str) -> str:
@@ -236,6 +249,30 @@ def triage(spans: list[dict], min_count: int = 2) -> list[dict]:
                                  {"detail": detail, "apps": app,
                                   "prompt_tokens": {"median": med, "p95": p95,
                                                     "max": max(toks)}}))
+
+    # the same context in every call: the app sends everything instead of retrieving
+    firsts: dict[str, list[str]] = defaultdict(list)
+    for s in spans:
+        if s.get("span_type") == "llm" and "duplicate-call" not in (s.get("tags") or []):
+            text = _first_user_text(s.get("input"))
+            if text:
+                firsts[_app(roots[s["trace_id"]])].append(text)
+    for app, texts in firsts.items():
+        if len(texts) < 5:
+            continue
+        same = len(os.path.commonprefix(texts))
+        med = statistics.median(len(t) for t in texts)
+        if same >= 300 and same >= 0.5 * med:
+            members = [s for s in spans if s.get("span_type") == "llm"
+                       and _app(roots[s["trace_id"]]) == app and _first_user_text(s.get("input"))]
+            findings.append(_finding(
+                f"Same context in every call of {app}: the first {same} characters of the user "
+                f"message ({same / med * 100:.0f}% of it) never change", "static_context", "medium",
+                members, total,
+                "The app sends the same documents whatever the question: retrieve per question, "
+                "or move the fixed part into a cached prefix. Compare prompt tokens before and after.",
+                {"apps": app, "detail": f"{len(texts)} calls; user message median {med:g} chars, "
+                                        f"{same} identical leading chars"}))
 
     # slow traces: where the time goes
     dur = []

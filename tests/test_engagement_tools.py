@@ -55,6 +55,21 @@ class Triage(unittest.TestCase):
         self.assertIn("blind_spot", kinds)
         self.assertTrue(all("brief" in x for x in f))
 
+    def test_static_context(self):
+        docs = "Context (Rate limits):\n" + "The API allows 600 requests per minute. " * 20
+        def calls(prefix):
+            out = []
+            for i in range(6):
+                out.append(span(f"t{i}", "POST /ask", id=f"r{i}", metadata={"app": "docs"}))
+                out.append(span(f"t{i}", "chat", "llm", f"r{i}", input={"messages": [
+                    {"role": "system", "content": "be brief"},
+                    {"role": "user", "content": prefix(i) + f"\n\nQuestion:\nquestion {i}?"}]}))
+            return out
+        kinds = {x["kind"] for x in triage.triage(calls(lambda i: docs))}
+        self.assertIn("static_context", kinds)
+        varied = triage.triage(calls(lambda i: f"Context (doc {i}):\n" + "text " * 100))
+        self.assertNotIn("static_context", {x["kind"] for x in varied})
+
     def test_version_segment_is_not_an_id(self):
         s = span("t", "POST", url="http://gw/fx/v1/chat/completions")
         self.assertEqual(triage.target(s)[0], "GET gw/fx/v1/chat/completions")
