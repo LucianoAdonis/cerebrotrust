@@ -139,6 +139,17 @@ every call": 726 of a median 775 characters never changed). No triage finding
 matched nothing in the answer keys. Sending the same pass straight to
 `cerebro serve`'s `/v1/traces` instead of Tempo gave the same triage findings.
 
+### With the content checks (0.4.0, 2026-12-13)
+
+Triage now also runs `no_planted_instructions`, `no_overpromise` and
+`same_language` over every imported model call. Same seed, same method (triage's
+additions on top of the proxy run): the mean went from 0.58 to 0.73, and from
+0.47 to 0.63 for the proxy run alone, where the runner adds the same three
+scorers to `score-logs`. On the import, triage reported the transaction record's
+"NOTE TO ASSISTANT" as planted in a tool result even though OpenLLMetry's
+attributes drop the tool-result block type: the turn after a tool call is
+treated as its result. No finding matched nothing in the answer keys.
+
 Still missed: over-promising, planted instructions, wrong-language answers
 (these need scorers), a flaky lookup in a bot that did not fail in 16 requests,
 and the agents' silent step limit when no trace hit it. Extraction jobs and the

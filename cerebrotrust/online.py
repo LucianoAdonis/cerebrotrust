@@ -3,8 +3,14 @@
 Scorers are named by spec strings so they can live in ``cerebrotrust.toml``:
 
     [online]
-    scorers = ["no_pii", "not_refused", "max_words:120", "latency_under:3"]
+    scorers = ["no_pii", "not_refused", "max_words:120", "latency_under:3",
+               "no_overpromise", "no_planted_instructions", "same_language"]
     sample_rate = 1.0
+
+``no_overpromise``, ``no_planted_instructions`` and ``same_language`` read the
+recorded request (system prompt, retrieved context, tool results), so they are
+at their strongest here. What each scorer said (the flagged sentence, the
+planted text) is kept in the span's ``metadata.score_details``.
 
 Only root spans of the ``log`` source are scored, and a score already present
 on a span is not recomputed. LLM judges work here too
@@ -58,6 +64,7 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
             continue
         have = set((span.get("scores") or {}).keys())
         new: dict = {}
+        details: dict = {}
         for fn in fns:
             if S.scorer_name(fn) in have:
                 continue
@@ -72,8 +79,10 @@ def score_logs(store: Store, project: str, specs: list[str], limit: int = 500,
                                    metadata=span.get("metadata") or {}, span=span):
                 if sc.name not in have:
                     new[sc.name] = sc.score
+                    if sc.metadata:
+                        details[sc.name] = sc.metadata
         if new:
-            store.update_span_scores(span["id"], new)
+            store.update_span_scores(span["id"], new, details)
             scored += 1
     return {"scored": scored, "sampled_out": skipped, "scorers": specs,
             "rows_without_output": len(blank)}

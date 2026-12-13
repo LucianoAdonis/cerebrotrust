@@ -274,7 +274,7 @@ cerebro report larkspur-careful --base larkspur-quick</pre></div>
       <tr><th>First week at a customer</th><td data-l="What you run"><code>cerebro proxy</code>, one base-URL setting, <code>score-logs</code>, <code>patterns</code></td><td data-l="What you hand over">Recurring failures in real traffic, each with the traces that show it</td></tr>
       <tr><th>Model migration decision</th><td data-l="What you run">One eval per model on the same dataset version, <code>compare</code>, <code>report</code></td><td data-l="What you hand over">Improvements, regressions, intervals, latency and cost per request</td></tr>
       <tr><th>Beat what people do today</th><td data-l="What you run"><code>cerebro import-outputs</code> on the team's recorded answers</td><td data-l="What you hand over">The team scored by the same checks as the models</td></tr>
-      <tr><th>Locked-down environment</th><td data-l="What you run">A wheel of about 110 KB with no dependencies, one SQLite file</td><td data-l="What you hand over">Nothing leaves the machine you ran it on</td></tr>
+      <tr><th>Locked-down environment</th><td data-l="What you run">A wheel of about 220 KB with no dependencies, one SQLite file</td><td data-l="What you hand over">Nothing leaves the machine you ran it on</td></tr>
       <tr><th>Agreed bar in CI</th><td data-l="What you run"><code>[expectations]</code> in <code>cerebrotrust.toml</code>, <code>cerebro gate --strict</code></td><td data-l="What you hand over">A build that fails when the bar is missed or not measured</td></tr>
       <tr><th>Let an agent dig</th><td data-l="What you run">The MCP server and ten skills, one per step of the method</td><td data-l="What you hand over">An agent that reads traces, runs read-only SQL and drafts the report</td></tr>
     </tbody>
@@ -288,7 +288,7 @@ cerebro report larkspur-careful --base larkspur-quick</pre></div>
     <tbody>
       <tr><th>What it is</th><td class="us">A package and CLI on a laptop, VM or CI runner</td><td>A server you run (pip, Docker, Helm)</td><td>A hosted platform; your own cloud on Enterprise</td></tr>
       <tr><th>License</th><td class="us">Apache-2.0</td><td>Elastic License 2.0, free to self-host</td><td>Proprietary</td></tr>
-      <tr><th>Install</th><td class="us">No dependencies, about 110 KB</td><td>53 base requirements (v22.3.0)</td><td>Nothing for the platform; SDKs per language</td></tr>
+      <tr><th>Install</th><td class="us">No dependencies, about 220 KB</td><td>53 base requirements (v22.3.0)</td><td>Nothing for the platform; SDKs per language</td></tr>
       <tr><th>Price</th><td class="us">Free</td><td>Free to self-host</td><td>$0 Starter (1 GB a month, 14-day retention), $249 a month Pro</td></tr>
       <tr><th>Tracing an app you cannot edit</th><td class="us">Recording proxy, any language</td><td>OpenTelemetry instrumentation inside the app</td><td>SDK wrappers inside the app</td></tr>
       <tr><th>Customer-ready report</th><td class="us">Yes, with its own gaps</td><td>No, UI views</td><td>No, UI views</td></tr>
@@ -307,17 +307,17 @@ cerebro report larkspur-careful --base larkspur-quick</pre></div>
 <section class="band" id="limits"><div class="wrap split">
   <div>
     <h2>What it misses, measured</h2>
-    <p class="lede">We run it against generated companies with planted faults and an answer key (<a href="https://github.com/LucianoAdonis/fauxco">fauxco</a>). This is the share of planted findings it surfaced per company on 2026-12-12: through the proxy and evals, then with the company's existing OpenTelemetry traces imported from Tempo and run through <code>cerebro triage</code>.</p>
+    <p class="lede">We run it against generated companies with planted faults and an answer key (<a href="https://github.com/LucianoAdonis/fauxco">fauxco</a>). This is the share of planted findings version 0.4.0 surfaced per company on 2026-12-13: through the proxy and evals, then with the company's existing OpenTelemetry traces imported from Tempo and run through <code>cerebro triage</code>. The apps run on simulated models.</p>
   </div>
   <div>
     <div class="key" aria-hidden="true"><span>Proxy and evals</span><span class="g">Added by import and triage</span></div>
     <div class="bars" id="bars"></div>
     <div class="lists">
-      <div><h3>Reliably found</h3><ul><li>Personal data in answers</li><li>Extraction drift, document by document</li><li>Which of two models is better on agreed checks</li><li>Vendor errors in proxied traffic</li><li>Failing tool and API calls, malformed ids, agent loops and the same context sent every call, from imported traces</li></ul></div>
-      <div><h3 class="warn">Needs a scorer you write</h3><ul><li>The bot over-promising</li><li>Instructions planted in retrieved data</li><li>Answers in the wrong language</li><li>Cost spikes against earlier traffic</li></ul></div>
+      <div><h3>Reliably found</h3><ul><li>Personal data in answers</li><li>Extraction drift, document by document</li><li>Which of two models is better on agreed checks</li><li>Vendor errors in proxied traffic</li><li>The bot over-promising, instructions planted in documents or tool results, answers in the wrong language (built-in rule checks)</li><li>Failing tool and API calls, malformed ids, agent loops and the same context sent every call, from imported traces</li></ul></div>
+      <div><h3 class="warn">Needs a scorer you write</h3><ul><li>Retrieval that fails only for non-English questions</li><li>An agent hitting its step limit silently</li><li>Cost spikes against earlier traffic</li><li>Unusual wording of a promise or an injection</li></ul></div>
       <div><h3 class="warn">Not built</h3><ul><li>Teams: one user, no auth</li><li>Playgrounds, prompt management</li><li>Any compliance certification</li></ul></div>
     </div>
-    <p class="soft small" style="margin-top:20px">Import and triage only help where the app has traces to import: the three companies with agents or a stuffed prompt gained, the four with plain retrieval bots and extraction jobs did not. No false findings were added. Mean 0.47 to 0.58.</p>
+    <p class="soft small" style="margin-top:20px">Import and triage only help where the app has traces to import; the built-in content checks need none, and lifted four companies. No false findings were added. Mean 0.63 with the proxy and evals, 0.73 with imported traces (0.47 and 0.58 in 0.3.0).</p>
   </div>
 </div></section>
 
@@ -378,7 +378,7 @@ cerebro report larkspur-careful --base larkspur-quick</pre></div>
   document.getElementById("findings").innerHTML = finds.map(([s, w, n, e]) =>
     `<div class="find"><span class="sev ${s}">${s === "high" ? "High" : "Low"}</span><span class="what">${w}</span><span class="n">${n}</span><span class="ev">${e}</span></div>`).join("");
 
-  const scores = [["saltmarsh-scaling", .50, .81], ["brightwell-enterprise", .79, .79], ["copperleaf-scaling", .33, .67], ["ledgerline-enterprise", .63, .63], ["saltmarsh-enterprise", .43, .57], ["copperleaf-enterprise", .34, .34], ["kestrel-scaling", .27, .27]];
+  const scores = [["ledgerline-enterprise", .83, .83], ["saltmarsh-scaling", .50, .81], ["brightwell-enterprise", .79, .79], ["saltmarsh-enterprise", .63, .73], ["copperleaf-enterprise", .72, .72], ["copperleaf-scaling", .33, .67], ["kestrel-scaling", .58, .58]];
   document.getElementById("bars").innerHTML = scores.map(([n, a, b]) =>
     `<div class="bar" role="img" aria-label="${n}: ${a.toFixed(2)} with the proxy and evals, ${b.toFixed(2)} with imported traces"><span>${n}</span><span class="t"><i style="width:${a * 100}%"></i><b style="width:${(b - a) * 100}%"></b></span><span class="v">${b.toFixed(2)}</span></div>`).join("");
 

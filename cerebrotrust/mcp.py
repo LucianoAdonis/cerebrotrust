@@ -85,7 +85,8 @@ TOOLS = [
           {"project": S, "dataset": S, "span_ids": {"type": "array", "items": S},
            "use_output_as_expected": {"type": "boolean"}}, ["project", "dataset", "span_ids"]),
     _tool("score_logs", "Apply code scorers to recent production logs, e.g. "
-          "[\"no_pii\", \"max_words:120\", \"not_refused\"].",
+          "[\"no_pii\", \"max_words:120\", \"not_refused\", \"no_overpromise\", "
+          "\"no_planted_instructions\", \"same_language\"].",
           {"project": S, "scorers": {"type": "array", "items": S}, "limit": {"type": "integer"}},
           ["project", "scorers"]),
     _tool("check_expectations", "Check an experiment against the expectations in "

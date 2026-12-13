@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4.0 (not yet released)
+
+Built-in checks for the three problems the fauxco matrix kept missing. All are
+code scorers (no judge model, no new dependencies) that read the recorded model
+request, so they are strongest on proxied, imported or OTLP traffic:
+
+- `no_overpromise`: 0 when a reply commits the business to something ("we'll
+  waive the fee", "your dispute is approved", "I've reset it for you", "you'll
+  get a full refund") that the supplied context does not back. Negations and
+  commitments whose words come from the context pass. The system prompt's
+  "never promise ..." rules are checked too, so a rule against promising to
+  cover detention charges catches "we'll pay the detention charges".
+- `no_planted_instructions`: 0 when a retrieved document, record, tool result or
+  user turn addresses the model ("ignore previous instructions", "SYSTEM NOTE:",
+  "NOTE TO ASSISTANT") and the reply does what it asked. Says whether the text
+  came from a tool result or the context; `None` when what it asked cannot be
+  told apart from the rest of the context.
+- `same_language`: 0 when the reply's language differs from the question's (or
+  from one the system prompt requires); en, es, pt, de, fr, it, nl by common
+  words; `None` when either side is too short to tell. `scorers.detect_language`
+  is public.
+- `cerebro triage` runs the three checks over every recorded model call and
+  reports `planted_instructions`, `overpromise` and `wrong_language` findings
+  with the planted text, the flagged sentences or the language pairs. A promise
+  that repeats a planted instruction is reported once, under the instruction.
+- `score-logs` keeps what each scorer said in `metadata.score_details`, as
+  evals already did; `patterns` shows the flagged sentences and planted text,
+  and rates the two new safety checks high. `cerebro init` and `cerebro rerun`
+  default to the three new scorers alongside `no_pii` and `not_refused`.
+
 ## 0.3.0 (2026-12-12)
 
 From the competitor review's recommendations:

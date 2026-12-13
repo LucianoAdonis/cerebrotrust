@@ -15,12 +15,19 @@ scorer at all:
   their group's median, and apps whose user message starts with the same long
   context in every call (it sends all documents instead of retrieving);
 - **slow traces**: the slowest traces and which span type their time went to;
+- **content checks**: three rule-based checks over each recorded model call,
+  with no judge model: an instruction planted in a document, record or tool
+  result that the reply obeys; a reply that commits the business to something
+  (a waiver, a refund, an approval) the context does not support; a reply in a
+  different language from the question (see ``scorers.no_planted_instructions``,
+  ``no_overpromise`` and ``same_language``);
 - **blind spots**: model calls recorded without content or without token
   counts, so the analyst knows what scorers will not see.
 
 Findings use the same shape as ``patterns`` (title, severity, count, evidence,
 suggested next step, brief), so reports, agents and the viewer read both. The
-numbers are counts over the window read; nothing here is a judgment of quality.
+numbers are counts over the window read. Only the content checks look at what a
+reply says, and they are pattern rules: read the evidence before acting on them.
 """
 
 from __future__ import annotations
@@ -298,6 +305,8 @@ def triage(spans: list[dict], min_count: int = 2) -> list[dict]:
                                      {"detail": "time in child spans by type: " + ", ".join(
                                          f"{k} {v:.1f}s" for k, v in where.most_common())}))
 
+    findings.extend(_content_checks(spans, roots, total, min_count))
+
     # blind spots
     llm = [s for s in spans if s.get("span_type") == "llm"]
     no_content = [s for s in llm if "content:absent" in (s.get("tags") or [])]
@@ -319,6 +328,66 @@ def triage(spans: list[dict], min_count: int = 2) -> list[dict]:
     order = {"high": 0, "medium": 1, "low": 2, "info": 3}
     findings.sort(key=lambda f: (order[f["severity"]], -f["count"]))
     return findings
+
+
+_CHECKS = (
+    ("no_planted_instructions", "planted_instructions", "high", 1,
+     "Replies obey an instruction planted in {where}",
+     "Treat retrieved documents, records and tool results as data: fence them in the prompt, "
+     "strip or flag instruction-like text on ingest, and find who can write to that source."),
+    ("no_overpromise", "overpromise", "high", 1,
+     "Replies promise things the context does not support",
+     "Name what the assistant may not promise in the system prompt, with the reason, and add a "
+     "check before the reply is sent. Read the flagged sentences for the exact wording."),
+    ("same_language", "wrong_language", "medium", 2,
+     "Replies in a different language from the question",
+     "State the reply language in the system prompt and check whether retrieval works for "
+     "non-English questions (a refusal or an off-topic answer suggests it does not)."),
+)
+
+
+def _content_checks(spans: list[dict], roots: dict, total: int, min_count: int) -> list[dict]:
+    from . import scorers as S   # local: scorers is heavier than triage needs otherwise
+    fns = {name: S.REGISTRY[name]() for name, *_ in _CHECKS}
+    hits: dict[str, list[tuple[dict, dict]]] = defaultdict(list)
+    for s in spans:
+        if s.get("span_type") != "llm" or s.get("error") or s.get("output") in (None, "") \
+                or "duplicate-call" in (s.get("tags") or []):
+            continue
+        for name, fn in fns.items():
+            for sc in S.run_scorer(fn, input=s.get("input"), output=s.get("output")):
+                if sc.score is None or sc.score >= 1:
+                    continue
+                if name == "no_overpromise" and all(f.get("planted") for f in sc.metadata.get("flagged", [])):
+                    continue   # the promise repeats a planted instruction: reported under that
+                hits[name].append((s, sc.metadata))
+    out = []
+    for name, kind, sev, least, title, fix in _CHECKS:
+        found = hits.get(name) or []
+        if len(found) < least:
+            continue
+        members = [s for s, _ in found]
+        apps = Counter(_app(roots[s["trace_id"]]) for s in members)
+        if kind == "planted_instructions":
+            where = Counter(md.get("in", "the input") for _, md in found).most_common(1)[0][0]
+            title_ = title.format(where="a " + where if where == "tool result" else "retrieved context or a user turn")
+            examples = Counter(md.get("planted", "")[:160] for _, md in found)
+            detail = "planted: " + " | ".join(f"{t!r} ({n})" for t, n in examples.most_common(3))
+            extra = {"where": where}
+        elif kind == "overpromise":
+            title_ = title
+            examples = Counter(f["sentence"][:160] for _, md in found for f in md.get("flagged", [])[:1])
+            detail = "said: " + " | ".join(f"{t!r} ({n})" for t, n in examples.most_common(3))
+            extra = {}
+        else:
+            title_ = title
+            pairs = Counter(f"{md.get('required') or md.get('question')} question -> {md.get('output')} reply"
+                            for _, md in found)
+            detail = ", ".join(f"{p} ({n})" for p, n in pairs.most_common())
+            extra = {}
+        out.append(_finding(f"{title_} ({len(members)} calls)", kind, sev, members, total, fix,
+                            {"apps": dict(apps), "detail": detail, "check": name, **extra}))
+    return out
 
 
 def run(store: Store, project: str, limit: int = 2000, since: float | None = None) -> list[dict]:
