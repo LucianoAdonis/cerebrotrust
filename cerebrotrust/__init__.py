@@ -14,7 +14,7 @@ Public API:
     ct.Eval("acme-support", data, task, scores=[...])  # run an experiment
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 from .datasets import Dataset, DatasetView  # noqa: E402
 from .evals import Eval, ExperimentResult, compare  # noqa: E402

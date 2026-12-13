@@ -200,12 +200,20 @@ class Store:
             ),
         )
 
-    def update_span_scores(self, span_id: str, scores: dict) -> None:
+    def update_span_scores(self, span_id: str, scores: dict, details: dict | None = None) -> None:
+        """Merge scores into a span; ``details`` (score name -> scorer metadata) go to
+        ``metadata.score_details``, where evals keep theirs."""
         current = self.get_span(span_id)
         if current is None:
             raise KeyError(span_id)
         merged = dict(current.get("scores") or {})
         merged.update(scores)
+        if details:
+            md = dict(current.get("metadata") or {})
+            md["score_details"] = {**(md.get("score_details") or {}), **details}
+            self._exec("UPDATE spans SET scores=?, metadata=? WHERE id=?",
+                       (_dump(merged), _dump(md), span_id))
+            return
         self._exec("UPDATE spans SET scores=? WHERE id=?", (_dump(merged), span_id))
 
     def get_span(self, span_id: str) -> dict | None:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cerebrotrust"
-version = "0.3.0"
+version = "0.4.0"
 description = "Measure an AI app you did not build: trace it without code changes, score it, compare models, and hand the customer a report that states its own gaps. Local-first, no dependencies."
 readme = "README.md"
 requires-python = ">=3.11"

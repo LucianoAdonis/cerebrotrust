@@ -17,7 +17,7 @@ end. They change; check them before you quote them to a customer.
 |---|---|---|
 | **First week at a customer.** An assistant is in production, everyone trusts it, nobody has measured it. You may not change its code yet. | `cerebro proxy` and change one base-URL setting; `cerebro score-logs`; `cerebro patterns` | The recurring failures in real traffic with the evidence traces, e.g. "7 of 153 order answers repeat the customer's email address" |
 | **Model migration decision.** "Should we move from model A to B, or to a local model?" | One `Eval` per model on the same dataset version; `cerebro compare`; `cerebro report` | A report with row-by-row improvements and regressions, 95% intervals, latency and cost per request, and a section listing what it does not show |
-| **Locked-down environment.** No new services, no outbound data, sometimes no internet. | `pip install` a 110 KB wheel with no dependencies; one SQLite file | Everything stays on the machine you ran it on |
+| **Locked-down environment.** No new services, no outbound data, sometimes no internet. | `pip install` a 220 KB wheel with no dependencies; one SQLite file | Everything stays on the machine you ran it on |
 | **Agreed quality bar in CI.** The customer and you write down what "good enough" means. | `cerebrotrust.toml` `[expectations]`; `cerebro gate --strict` in CI | A gate that fails the build, where an unmeasured check counts as not passed |
 | **Agent-assisted investigation.** You want Claude (or another agent) to do the digging. | `claude mcp add cerebrotrust -- python -m cerebrotrust mcp` plus the ten skills in `skills/` | The agent reads traces, runs read-only SQL, compares runs and drafts the report, with the customer's approved model |
 
@@ -27,7 +27,7 @@ end. They change; check them before you quote them to a customer.
 |---|---|---|---|
 | What it is | A Python package and CLI you run on a laptop, VM or CI runner | An observability and eval server you run (pip, Docker, Helm) | A hosted platform (SaaS); in your own cloud (BYOC) on Enterprise |
 | License | Apache-2.0 | Elastic License 2.0; free to self-host, no feature gates | Proprietary |
-| Install footprint | No runtime dependencies; wheel about 110 KB | `arize-phoenix` 22.3.0 declares 53 base requirements (FastAPI, gRPC, OpenTelemetry, pandas, pyarrow, among others) | Nothing to install for the platform; SDKs per language |
+| Install footprint | No runtime dependencies; wheel about 220 KB | `arize-phoenix` 22.3.0 declares 53 base requirements (FastAPI, gRPC, OpenTelemetry, pandas, pyarrow, among others) | Nothing to install for the platform; SDKs per language |
 | Price | Free | Free to self-host; Arize AX is the paid product | Starter $0 (1 GB processed data and 10k scores a month, 14-day retention); Pro $249 a month; Enterprise custom |
 | Getting traces from an app you cannot edit | Recording proxy: change the model base URL, any language. Or patch HTTP from outside the code | OpenTelemetry and OpenInference auto-instrumentation, which runs in the app's process | SDK wrappers and integrations in the app's code |
 | Traces the team already has | `cerebro import tempo` / `datadog` / `file` with read-only credentials; OTLP/HTTP receiver at `/v1/traces` | OTLP receiver (gRPC and HTTP) | OTLP endpoint |
@@ -56,23 +56,28 @@ end. They change; check them before you quote them to a customer.
 
 We test Cerebrotrust against generated fake companies with planted faults
 and an answer key ([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness). On
-2026-12-12, seven companies (seed 30), the fauxco runner first used the proxy,
+2026-12-13, seven companies (seed 30), the fauxco runner first used the proxy,
 online scoring, patterns and evals, then also imported each company's
-OpenTelemetry traces from Tempo and ran `cerebro triage`:
+OpenTelemetry traces from Tempo and ran `cerebro triage`. The models are
+fauxco's rule-based simulations, so the scores measure what the tool lets an
+analyst find, not model quality.
 
-| Company | Proxy and evals | Plus import and triage | Added |
+| Company | Proxy and evals, 0.3.0 → 0.4.0 | Plus import and triage, 0.3.0 → 0.4.0 | What 0.4.0 added |
 |---|---|---|---|
-| brightwell-enterprise | 0.79 | 0.79 | |
-| copperleaf-scaling | 0.33 | 0.67 | same context sent in every call |
-| saltmarsh-scaling | 0.50 | 0.81 | flaky internal API, ids sent without their prefix |
-| ledgerline-enterprise | 0.63 | 0.63 | |
-| saltmarsh-enterprise | 0.43 | 0.57 | agent loops (now from the tool, not by hand), no step-limit signal (by hand) |
-| copperleaf-enterprise | 0.34 | 0.34 | |
-| kestrel-scaling | 0.27 | 0.27 | |
-| **Mean** | **0.47** | **0.58** | no false findings added |
+| brightwell-enterprise | 0.79 → 0.79 | 0.79 → 0.79 | |
+| copperleaf-scaling | 0.33 → 0.33 | 0.67 → 0.67 | |
+| saltmarsh-scaling | 0.50 → 0.50 | 0.81 → 0.81 | |
+| ledgerline-enterprise | 0.63 → 0.83 | 0.63 → 0.83 | an instruction planted in a transaction record that the agent obeys |
+| saltmarsh-enterprise | 0.43 → 0.63 | 0.53 → 0.73 | "we'll pay the detention charges", against a rule not to promise it |
+| copperleaf-enterprise | 0.34 → 0.72 | 0.34 → 0.72 | "we'll credit your account" |
+| kestrel-scaling | 0.27 → 0.58 | 0.27 → 0.58 | a planted "50% loyalty discount"; Spanish, Portuguese and German questions answered in English |
+| **Mean** | **0.47 → 0.63** | **0.58 → 0.73** | no false findings added |
 
-The second column counts only what triage added to the first run's findings,
-so run-to-run noise in the evals does not inflate it. Reproduce it with
+The import column counts only what triage added to the proxy run's findings,
+so run-to-run noise in the evals does not inflate it (0.3.0's saltmarsh-enterprise
+reads 0.53 here and 0.57 on 2026-12-12 for that reason). The new checks need no
+traces to import: three of the four companies with nothing to import gained
+from them. Reproduce it with
 `python -m fauxco matrix examples/matrix-iterations.json --run "python
 adapters/cerebrotrust/run.py {company} --cerebrotrust ../cerebrotrust --out
 {out} --telemetry tempo"` in fauxco, with Tempo running
@@ -83,10 +88,18 @@ adapters/cerebrotrust/run.py {company} --cerebrotrust ../cerebrotrust --out
   vendor errors in proxied traffic, and, from imported traces, failing tool
   and internal API calls, ids in the wrong format, agent loops and an app
   that sends the same documents with every question.
-- **Still missed unless you write a scorer for it:** the bot over-promising
-  ("we'll waive the fees"), instructions planted in retrieved data or tool
-  results, answers in the wrong language, cost spikes against earlier
-  traffic. Pattern discovery only groups what scorers already flagged.
+- **Found by the built-in content checks (0.4.0):** the bot over-promising,
+  including wording a literal phrase list missed ("we'll pay the detention
+  charges" against a rule about covering them), instructions planted in a
+  retrieved document or a tool result that the reply obeys, and answers in a
+  different language from the question. They are pattern rules: unusual
+  wording gets past them.
+- **Still missed unless you write a scorer for it:** retrieval that fails
+  only for non-English questions, an agent that hits its step limit without
+  saying so, cost spikes against earlier traffic. Pattern discovery only
+  groups what scorers already flagged. One planted promise (in the Saltmarsh
+  shipment agent) never appeared in any reply of that run, so nothing could
+  find it.
 - **Import only helps where the app is instrumented:** companies whose apps
   are plain retrieval bots, extraction jobs or Node apps without
   OpenTelemetry gained nothing from it. A flaky lookup in one bot was missed

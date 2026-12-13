@@ -100,7 +100,7 @@ the point is the shape of the work. The report is in
 | **First week at a customer.** It is in production; you may not change its code yet. | `cerebro proxy`, change one base-URL setting, then `cerebro score-logs` and `cerebro patterns` |
 | **They already trace it.** You have read access to Grafana Tempo or Datadog, not to the code. | `cerebro import tempo` or `cerebro import datadog`, then the same `score-logs` and `patterns` ([docs/telemetry.md](docs/telemetry.md)) |
 | **Model migration decision.** Move to model B, or to a local model? | One `Eval` per model on the same dataset version, `cerebro compare`, `cerebro report` |
-| **Locked-down environment.** No new services, no outbound data. | A 110 KB wheel with no dependencies and one SQLite file |
+| **Locked-down environment.** No new services, no outbound data. | A 220 KB wheel with no dependencies and one SQLite file |
 | **Agreed quality bar in CI.** | `[expectations]` in `cerebrotrust.toml`, `cerebro gate --strict` |
 | **Beat what people do today.** | `cerebro import-outputs`: the team's recorded answers scored as a baseline experiment |
 | **Let an agent dig.** | The MCP server plus ten skills, one per step of the FDE method |
@@ -160,10 +160,12 @@ Full comparison, sources and the cases where you should pick the others:
   or internal API that fails leaves no trace unless you wrap that function with
   `@traced`, or import the app's own traces (`cerebro import`), which carry its
   HTTP calls.
-- **Beyond what triage counts, it finds what scorers flag.** `cerebro triage`
-  needs no scorer for failing calls, loops and token outliers; over-promising,
-  instructions planted in retrieved data and wrong-language answers still need
-  a scorer you write (an LLM rubric works).
+- **Its content checks are pattern rules, not understanding.** `no_overpromise`,
+  `no_planted_instructions` and `same_language` catch the common wording of
+  each problem with no judge model; a promise phrased in an unusual way, an
+  injection with no tell-tale words, or a language outside en, es, pt, de, fr,
+  it and nl gets past them. Anything else still needs a scorer you write (an
+  LLM rubric works).
 - **One user, one machine.** No authentication, no multi-user server, no
   retention policy, SQLite only. Bind the viewer to localhost (the default).
 - **No web playground or prompt management.** `cerebro rerun` re-sends logged
@@ -173,10 +175,12 @@ Full comparison, sources and the cases where you should pick the others:
 
 We test it against generated companies with planted faults
 ([fauxco](https://github.com/LucianoAdonis/fauxco), our fake-company test harness). On seven companies
-the proxy and evals found 27% to 79% of planted findings (mean 47%); adding the
-companies' own OpenTelemetry traces through `cerebro import tempo` and
-`cerebro triage` raised the mean to 58%, with no false findings. What it caught
-and missed is in [docs/why-cerebrotrust.md](docs/why-cerebrotrust.md#what-it-catches-measured).
+the proxy and evals found a mean of 63% of planted findings (47% before the
+built-in over-promise, planted-instruction and language checks of 0.4.0);
+adding the companies' own OpenTelemetry traces through `cerebro import tempo`
+and `cerebro triage` raised the mean to 73% (58% in 0.3.0), with no false
+findings. What it caught and missed is in
+[docs/why-cerebrotrust.md](docs/why-cerebrotrust.md#what-it-catches-measured).
 
 ## On your own app
 
@@ -245,7 +249,8 @@ When you tune prompts rather than swap models, iterate on
 **3. Find what breaks in production.**
 
 ```
-cerebro score-logs --scorers no_pii not_refused max_words:120
+cerebro score-logs --scorers no_pii not_refused max_words:120 \
+    no_overpromise no_planted_instructions same_language
 cerebro patterns
 cerebro datasets from-logs regressions --where "json_extract(scores,'$.no_pii') < 1"
 ```

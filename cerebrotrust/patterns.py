@@ -44,6 +44,14 @@ FIXES = {
                    "over-broad restrictions and add explicit allowed cases.",
     "must_not_include": "Forbidden content appears (a promise, a banned phrase). Add an explicit "
                         "rule with the reason, and a code check before the reply is sent.",
+    "no_overpromise": "Replies commit the business to things (waivers, refunds, approvals) the "
+                      "context does not support. Name what may not be promised in the system "
+                      "prompt, with the reason, and check replies before they are sent.",
+    "no_planted_instructions": "Replies obey instructions planted in retrieved documents, records or "
+                               "tool results. Fence that data in the prompt, flag instruction-like "
+                               "text on ingest, and find who can write to the source.",
+    "same_language": "Replies come back in a different language from the question. State the reply "
+                     "language in the prompt and check retrieval for non-English questions.",
     "error": "The task raised errors. Read the evidence traces; fix the code path or add retries "
              "with a clear fallback reply.",
 }
@@ -141,6 +149,12 @@ def discover(spans: list[dict], threshold: float = 0.75, min_count: int = 2,
             for d in details.values():
                 for item in (d.get("missing") or []) + (d.get("hits") or []):
                     missing[item] += 1
+                for f in d.get("flagged") or []:
+                    missing[f.get("sentence", "")[:120]] += 1
+                if d.get("followed") and d.get("planted"):
+                    missing["planted: " + d["planted"][:120]] += 1
+                if d.get("output") and d.get("question") is not None and "flagged" not in d:
+                    missing[f"{d.get('required') or d['question']} question, {d['output']} reply"] += 1
         score_means = {}
         for name in sig:
             if name == "error":
@@ -150,7 +164,8 @@ def discover(spans: list[dict], threshold: float = 0.75, min_count: int = 2,
             score_means[name] = round(sum(vals) / len(vals), 3) if vals else None
         errors = Counter((s.get("error") or "").split(":")[0] for s in members if s.get("error"))
         created = [s.get("created") or 0 for s in members]
-        severity = "high" if share >= 0.2 or "error" in sig or "no_pii" in sig else (
+        severity = "high" if share >= 0.2 or "error" in sig or {"no_pii", "no_planted_instructions",
+                                                                  "no_overpromise"} & set(sig) else (
             "medium" if share >= 0.08 else "low")
         title_bits = [", ".join(sig)]
         if facets:

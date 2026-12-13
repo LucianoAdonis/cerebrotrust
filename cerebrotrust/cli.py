@@ -60,7 +60,7 @@ max_regressed_rows = 2
 
 # Scorers applied to production logs by `cerebro score-logs`.
 [online]
-scorers = ["no_pii", "not_refused"]
+scorers = ["no_pii", "not_refused", "no_overpromise", "no_planted_instructions", "same_language"]
 sample_rate = 1.0
 """
 
@@ -542,7 +542,8 @@ def cmd_annotate(args, cfg) -> int:
 
 def cmd_rerun(args, cfg) -> int:
     from . import rerun as RR
-    specs = args.scorers or ((cfg.get("online") or {}).get("scorers")) or ["no_pii", "not_refused"]
+    specs = args.scorers or ((cfg.get("online") or {}).get("scorers")) or [
+        "no_pii", "not_refused", "no_overpromise", "no_planted_instructions", "same_language"]
     try:
         res = RR.run(get_store(), _project(args, cfg), args.model, specs,
                      system=RR.read_system(args.system_file, args.system), span_ids=args.span,
@@ -822,7 +823,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--span", action="append", help="rerun these requests (repeatable)")
     s.add_argument("--failing", action="append",
                    help="rerun requests failing this check (repeatable)")
-    s.add_argument("--scorers", nargs="+", help="default: [online] scorers, else no_pii not_refused")
+    s.add_argument("--scorers", nargs="+", help="default: [online] scorers, else no_pii not_refused no_overpromise "
+                   "no_planted_instructions same_language")
     s.add_argument("--limit", type=int, default=50)
     s.add_argument("--name", help="experiment name prefix (default rerun)")
     s.add_argument("--project")
