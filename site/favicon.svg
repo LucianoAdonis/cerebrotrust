@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Cerebrotrust">
+  <!-- Neorgon icon family v2: a probe through the brain: measuring an app you did not build. Tile: the Energon hexagon, rounded; one glyph in the product colour. -->
+  <path d="M32 5 55.4 18.5v27L32 59 8.6 45.5v-27Z" fill="#180c0b" stroke="#180c0b" stroke-width="6" stroke-linejoin="round"/>
+  <g transform="translate(32 32) scale(1.22) translate(-32 -32)">
+  <g fill="none" stroke="#f3e7e2" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M29 22c-6-1.5-11 2-11 7-2.5 1.6-2.6 5.4-.6 7.4-.2 4.2 3.4 7 7.6 6.4 1.4 1.4 2.6 1.8 4 1.6"/>
+    <path d="M35 22c6-1.5 11 2 11 7 2.5 1.6 2.6 5.4.6 7.4.2 4.2-3.4 7-7.6 6.4-1.4 1.4-2.6 1.8-4 1.6"/>
+  </g>
+  <path d="M32 21v28" stroke="#e8472b" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32" cy="16.5" r="3.6" fill="#e8472b"/>
+  </g>
+</svg>
