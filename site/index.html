@@ -12,20 +12,20 @@
 <meta property="og:image" content="https://cerebrotrust.neorgon.org/img/report.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Jost:wght@400;500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* VOICE work: an engagement deliverable, shown to engineers and their customers
+/* Neorgon family: night ground, Jost headlines, one accent (Cerebrotrust red), tinted buttons.
+   Family rules: DESIGN.md in the neorgon-org folder. The findings sheet stays the product object.
+   VOICE work: an engagement deliverable, shown to engineers and their customers
    IDEA the site is laid out like the findings report the tool produces: verdict first, ruled tables, evidence in the margin
    PICTURE a ruled findings sheet from the demo run: model checks as dumbbells beside the production failure patterns
    COLOUR stone ground, black ink, brick for what failed or matters, white sheets; night: near-black ground
    TYPE Schibsted Grotesk throughout, JetBrains Mono for commands
    LAYOUT laptop: title and install across the top, the sheet full width beneath; phone: title, install, sheet */
-:root{color-scheme:light dark;--bg:light-dark(#dfe3e6,#121518);--sheet:light-dark(#ffffff,#1b1f23);--ink:light-dark(#111417,#e6e9ec);--soft:light-dark(#4f5861,#9ba4ad);--rule:light-dark(#c5ccd2,#323840);--brick:light-dark(#c8371e,#ef6a4f);--ok:light-dark(#2f6b3a,#7fc48b);--code:light-dark(#16191c,#0b0d0f);--codeink:#e8ecef}
-:root[data-theme=light]{color-scheme:light}
-:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:dark;--bg:#0b0a12;--rail:#07060c;--sheet:#13111d;--dusk:#221f2e;--ink:#f3f0fa;--soft:#bdb7cf;--rule:rgba(232,222,255,.13);--brick:#f06a50;--accent:#e8472b;--ok:#7fdca2;--code:#07060c;--codeink:#e8ecef;--display:"Jost","Avenir Next",sans-serif;--ui:system-ui,-apple-system,"Segoe UI Variable Text","Segoe UI",Roboto,sans-serif}
 *{box-sizing:border-box;min-width:0}
 html{scroll-behavior:smooth;scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 var(--ui);-webkit-font-smoothing:antialiased;overflow-x:clip}
 a{color:inherit;text-decoration-color:var(--brick);text-underline-offset:3px}
 a:hover{color:var(--brick)}
 img{max-width:100%;height:auto;display:block}
@@ -33,25 +33,27 @@ code,pre{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;font-size:14p
 .wrap{max-width:1240px;margin-inline:auto;padding-inline:max(5vw,16px)}
 .band{padding-block:clamp(48px,6vw,88px)}
 .band+.band,#how{border-top:1px solid var(--rule)}
-h1,h2,h3{line-height:1.05;letter-spacing:-.02em;margin:0}
-h1{font-size:clamp(40px,6vw,72px);font-weight:800;max-width:13ch}
-h2{font-size:clamp(30px,3.6vw,44px);font-weight:700;max-width:22ch}
-h3{font-size:20px;font-weight:700;letter-spacing:-.01em}
+h1,h2,h3{line-height:1.08;letter-spacing:-.01em;margin:0}
+h1,h2{font-family:var(--display);font-weight:400}
+h1{font-size:clamp(42px,6vw,68px);max-width:13ch}
+h2{font-size:clamp(30px,3.6vw,44px);max-width:22ch}
+h3{font-size:19px;font-weight:600;letter-spacing:0}
 p{margin:0;text-wrap:pretty}
 h1,h2,h3{text-wrap:balance}
 .lede{font-size:clamp(17px,1.6vw,20px);color:var(--soft);max-width:46ch}
 .soft{color:var(--soft)}
-.small{font-size:14px}
-.nav{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--rule)}
+.small{font-size:15px}
+.nav{position:sticky;top:0;z-index:5;background:var(--rail);border-bottom:1px solid var(--rule)}
 .nav .wrap{display:flex;align-items:center;gap:28px;height:60px}
-.mark{font-weight:800;font-size:19px;letter-spacing:-.02em;text-decoration:none;display:flex;align-items:center;gap:10px}
+.mark{font-family:var(--display);font-weight:400;font-size:21px;text-decoration:none;display:flex;align-items:center;gap:10px}
+.mark small{font-family:var(--ui);font-size:12.5px;color:var(--soft);font-weight:400;margin-left:2px}
 .mark img{width:28px;height:28px;display:block}
 .links{display:flex;gap:22px;font-size:15px}
 .links a{text-decoration:none;color:var(--soft);white-space:nowrap;padding-block:18px;border-bottom:2px solid transparent}
 .links a:hover,.links a.on{color:var(--ink)}
 .links a.on{border-color:var(--brick)}
-.gh{margin-left:auto;white-space:nowrap;font-size:15px;font-weight:600;text-decoration:none;border:1px solid var(--ink);padding:7px 14px;border-radius:999px}
-.gh:hover{background:var(--ink);color:var(--bg)}
+.gh{margin-left:auto;white-space:nowrap;font-size:15px;font-weight:600;text-decoration:none;border:1px solid var(--rule);padding:8px 14px;border-radius:4px;min-height:40px;display:inline-flex;align-items:center}
+.gh:hover{border-color:var(--soft);color:var(--ink)}
 .top{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(24px,4vw,64px);align-items:end;padding-top:clamp(36px,6vw,80px)}
 .top .lede{margin-top:20px}
 .install{background:var(--code);color:var(--codeink);border-radius:10px;padding:16px 18px}
@@ -59,19 +61,24 @@ h1,h2,h3{text-wrap:balance}
 .cmd+.cmd{margin-top:6px}
 .cmd code{overflow-x:auto;white-space:pre;padding-block:4px}
 .cmd code::before{content:"$ ";color:#8a9198}
-.copy{flex:none;font:600 13px "Schibsted Grotesk",sans-serif;background:transparent;color:var(--codeink);border:1px solid #4d545b;border-radius:6px;padding:6px 10px;cursor:pointer;min-height:34px;min-width:64px}
+.copy{flex:none;font:600 13px var(--ui);background:transparent;color:var(--codeink);border:1px solid #4d545b;border-radius:6px;padding:6px 10px;cursor:pointer;min-height:34px;min-width:64px}
 .copy:hover{border-color:var(--codeink)}
-.copy:focus-visible,.gh:focus-visible,.btn:focus-visible,.textlink:focus-visible,.links a:focus-visible{outline:2px solid var(--brick);outline-offset:2px}
-.install p{color:#9aa2aa;font-size:14px;margin-top:10px}
+.copy:focus-visible,.gh:focus-visible,.btn:focus-visible,.textlink:focus-visible,.links a:focus-visible,a:focus-visible{outline:2px solid #f2a6f3;outline-offset:2px}
+.install p{color:#b9b3c8;font-size:14.5px;margin-top:10px}
+.install{border:1px solid var(--rule)}
+.step-n{display:inline-grid;place-items:center;width:20px;height:20px;margin-right:8px;border-radius:50%;background:rgba(232,71,43,.22);color:#ffd9d0;font:600 12px var(--ui);flex:none}
+.cmd code{flex:1}
+.install .ok{color:#d7f3e3}
 .cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:20px}
-.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:999px;font-weight:600;text-decoration:none;border:1px solid var(--ink)}
-.btn.main{background:var(--ink);color:var(--bg)}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 20px;border-radius:4px;font-weight:600;text-decoration:none;border:1px solid var(--rule)}
+.btn.main{background:rgba(232,71,43,.22);border-color:rgba(232,71,43,.6);color:var(--ink)}
 .textlink{align-self:center;font-weight:600;color:var(--ink);text-underline-offset:4px}
 .textlink:hover{color:var(--brick)}
-.btn.main:hover{background:var(--brick);border-color:var(--brick);color:#fff}
+.btn.main:hover{background:rgba(232,71,43,.32);color:#fff}
 .sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;margin-block:clamp(28px,4vw,48px) clamp(40px,5vw,64px)}
-.sheet-head{display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between;align-items:baseline;padding:16px 24px;border-bottom:2px solid var(--ink)}
-.sheet-head h2{font-size:21px;font-weight:700;letter-spacing:0;max-width:none;margin:0}
+.sheet-head{display:flex;flex-wrap:wrap;gap:6px 24px;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid var(--rule)}
+.sim{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;margin-left:10px;border-radius:4px;background:rgba(242,166,243,.12);box-shadow:inset 0 0 0 1px rgba(242,166,243,.3);color:#f1d4f2;font:600 13px var(--ui);vertical-align:3px;white-space:nowrap}
+.sheet-head h2{font-family:var(--ui);font-size:20px;font-weight:600;letter-spacing:0;max-width:none;margin:0}
 .verdict{padding:18px 24px;border-bottom:1px solid var(--rule);font-size:clamp(18px,1.8vw,22px);font-weight:500;line-height:1.4}
 .verdict span{display:block;max-width:62ch}
 .verdict strong{color:var(--brick);font-weight:700}
@@ -79,7 +86,7 @@ h1,h2,h3{text-wrap:balance}
 .cols>section{padding:20px 24px 24px}
 .cols>section+section{border-left:1px solid var(--rule)}
 .cols h3{font-size:16px;margin-bottom:4px;line-height:1.3}
-.cols .sub{font-size:14px;color:var(--soft);margin-bottom:12px}
+.cols .sub{font-size:15px;color:var(--soft);margin-bottom:12px}
 .db{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.2em;align-items:center;gap:0 12px;font-size:14px;padding-block:7px;border-top:1px solid var(--rule)}
 .db .name{font-family:"JetBrains Mono",monospace;font-size:13px;overflow-wrap:anywhere}
 .track{position:relative;height:18px;margin-inline:6px}
@@ -90,30 +97,30 @@ h1,h2,h3{text-wrap:balance}
 .dot.b{background:var(--ink)}
 .db .gain{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:700}
 .db .gain.n{color:var(--soft);font-weight:400}
-.axis{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.2em;gap:0 12px;font-size:12.5px;color:var(--soft);padding-top:6px;border-top:1px solid var(--rule)}
+.axis{display:grid;grid-template-columns:9.5em minmax(0,1fr) 4.2em;gap:0 12px;font-size:14px;color:var(--soft);padding-top:6px;border-top:1px solid var(--rule)}
 .axis div:nth-child(2){display:flex;justify-content:space-between}
-.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:var(--soft);margin-top:12px}
+.key{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:15px;color:var(--ink);margin-top:14px}
 .key span{display:inline-flex;align-items:center;gap:6px}
-.key i{width:11px;height:11px;border-radius:50%;display:inline-block}
+.key i{width:13px;height:13px;border-radius:50%;display:inline-block}
 .find{border-top:1px solid var(--rule);padding-block:12px;display:grid;grid-template-columns:3.6em minmax(0,1fr) auto;gap:4px 12px;align-items:baseline}
 .sev{font-size:12.5px;font-weight:700;border-radius:3px;padding:1px 0;text-align:center}
 .sev.high{background:var(--brick);color:#fff}
 .sev.low{border:1px solid var(--rule);color:var(--soft)}
 .find .what{font-weight:600;line-height:1.35}
-.find .n{font-variant-numeric:tabular-nums;color:var(--soft);font-size:14px;white-space:nowrap}
-.find .ev{grid-column:2/4;font-size:14px;color:var(--soft)}
+.find .n{font-variant-numeric:tabular-nums;color:var(--soft);font-size:15px;white-space:nowrap}
+.find .ev{grid-column:2/4;font-size:15px;color:var(--soft)}
 .gate{display:flex;flex-wrap:wrap;gap:8px 28px;padding:14px 24px;border-top:1px solid var(--rule);font-size:15px}
 .gate b{font-family:"JetBrains Mono",monospace;font-weight:500;font-size:14px}
 .pass{color:var(--ok);font-weight:700}
 .fail{color:var(--brick);font-weight:700}
-.foot{padding:12px 24px;border-top:1px solid var(--rule);font-size:13px;color:var(--soft)}
+.foot{padding:12px 24px;border-top:1px solid var(--rule);font-size:15px;color:var(--soft)}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(24px,4vw,64px)}
 .split>div:first-child .lede{margin-top:16px}
 .intro{max-width:62ch;margin-bottom:32px}
 .intro .lede{margin-top:16px}
 .steps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
-.step{background:var(--sheet);border:1px solid var(--rule);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:10px}
-.step p{font-size:15px;color:var(--soft)}
+.step{background:var(--sheet);border-radius:8px;border:1px solid var(--rule);border-radius:4px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.step p{font-size:16px;color:var(--soft)}
 .step pre{background:var(--code);color:var(--codeink);border-radius:6px;padding:12px 14px;margin:auto 0 0;overflow-x:auto;font-size:13px;line-height:1.5}
 pre .r{color:#ff8a70}
 pre .g{color:#8fd39b}
@@ -121,14 +128,14 @@ pre .g{color:#8fd39b}
 .hint{display:none;margin-bottom:8px}
 table{width:100%;border-collapse:collapse;font-size:15px;background:var(--sheet);border:1px solid var(--rule)}
 th,td{text-align:left;vertical-align:top;padding:13px 16px;border-top:1px solid var(--rule)}
-thead th{border-top:0;border-bottom:2px solid var(--ink);font-size:14px;font-weight:700}
+thead th{border-top:0;border-bottom:1px solid var(--soft);font-size:14px;font-weight:700}
 tbody th{font-weight:700;width:22%}
-td.us,th.us{background:color-mix(in srgb,var(--brick) 7%,var(--sheet))}
+td.us,th.us{background:color-mix(in srgb,var(--accent) 9%,var(--sheet))}
 thead th.us{color:var(--brick)}
 td code{font-size:13px}
 .tablehead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px 32px;align-items:end;margin-bottom:28px}
 .picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-top:24px}
-.picks div{border-top:2px solid var(--ink);padding-top:12px;font-size:15px}
+.picks div{border-top:2px solid var(--rule);padding-top:12px;font-size:15px}
 .picks div:first-child{border-color:var(--brick)}
 .picks b{display:block;font-size:17px;margin-bottom:4px}
 .bars{display:grid;gap:8px}
@@ -142,19 +149,19 @@ td code{font-size:13px}
 .key span.g::before{background:var(--ok)}
 .bar .v{text-align:right;font-variant-numeric:tabular-nums}
 .lists{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:36px}
-.lists h3{font-size:17px;border-top:2px solid var(--ink);padding-top:12px;margin-bottom:8px}
+.lists h3{font-size:17px;border-top:2px solid var(--rule);padding-top:12px;margin-bottom:8px}
 .lists h3.warn{border-color:var(--brick)}
 .lists ul{margin:0;padding-left:18px;font-size:15px}
 .lists li{margin-bottom:6px}
 .shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 24px;margin-top:28px}
 figure{margin:0}
 figure img{border:1px solid var(--rule);border-radius:4px;background:var(--sheet)}
-figcaption{font-size:14px;color:var(--soft);margin-top:8px}
-.close{background:var(--ink);color:var(--bg)}
+figcaption{font-size:15px;color:var(--soft);margin-top:8px}
+.close{background:var(--dusk);color:var(--ink)}
 .close .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center}
-.close .install{border:1px solid #33383e}
-.close a{color:var(--bg)}
-footer{padding-block:28px;font-size:14px;color:var(--soft)}
+.close a{color:var(--ink)}
+footer{padding-block:20px;font-size:14px;color:var(--soft);background:var(--rail);border-top:1px solid var(--rule)}
+footer .promise{margin-left:auto}
 footer .wrap{display:flex;flex-wrap:wrap;gap:8px 24px}
 @media(max-width:1080px){.links a.minor{display:none}}
 @media(max-width:900px){
@@ -179,8 +186,9 @@ th,td{padding:10px}
 .stack thead{display:none}
 .stack tr{display:grid;padding-block:8px;border-top:1px solid var(--rule)}
 .stack th,.stack td{border:0;padding:3px 12px;width:auto}
-.stack td::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--soft);font-weight:600}
+.stack td::before{content:attr(data-l);display:block;font-size:13.5px;color:var(--soft);font-weight:600}
 .gh{padding:6px 12px}
+.mark small{display:none}
 .hint{display:block}
 .vs{min-width:640px}
 .vs tr>:first-child{position:sticky;left:0;z-index:1;background:var(--sheet);box-shadow:1px 0 0 var(--rule)}
@@ -190,7 +198,7 @@ th,td{padding:10px}
 </head>
 <body>
 <header class="nav"><div class="wrap">
-  <a class="mark" href="#top"><img src="favicon.svg" alt="" width="28" height="28">Cerebrotrust</a>
+  <a class="mark" href="#top"><img src="favicon.svg" alt="" width="28" height="28">Cerebrotrust<small>a Neorgon app</small></a>
   <nav class="links" aria-label="Sections">
     <a href="#how">How it works</a>
     <a href="#uses">Use cases</a>
@@ -211,18 +219,19 @@ th,td{padding:10px}
     </div>
     <div>
       <div class="install">
-        <div class="cmd"><code id="c1">pip install cerebrotrust</code><button class="copy" data-copy="c1">Copy</button></div>
-        <div class="cmd"><code id="c2">cerebro demo</code><button class="copy" data-copy="c2">Copy</button></div>
-        <p>Python 3.11+. No dependencies, no API key, no network. The demo runs in about ten seconds.</p>
+        <div class="cmd"><span class="step-n" aria-hidden="true">1</span><code id="c1">pip install cerebrotrust</code><button class="copy" data-copy="c1">Copy</button></div>
+        <div class="cmd"><span class="step-n" aria-hidden="true">2</span><code id="c2">cerebro demo --serve</code><button class="copy" data-copy="c2">Copy</button></div>
+        <p>Needs Python 3.11 or later. No dependencies, no API key, no network.</p>
+        <p class="ok">It worked when it prints &ldquo;Copied the Larkspur demo&rdquo; and opens the trace viewer on <code>127.0.0.1</code>, about ten seconds later.</p>
         <p>On a Mac the system Python is 3.9. First run <code>brew install python@3.12</code>, then <code>python3.12 -m venv .venv &amp;&amp; source .venv/bin/activate</code>.</p>
       </div>
-      <div class="cta"><a class="btn main" href="#how">See how it works</a><a class="textlink" href="#compare">Why not Phoenix or Braintrust?</a></div>
+      <div class="cta"><a class="btn main" href="#how">See how it works</a><a class="textlink" href="img/report.png">See the example report</a></div>
     </div>
   </div>
 
   <article class="sheet" aria-label="What the demo finds">
-    <div class="sheet-head"><h2>What <code>cerebro demo</code> finds</h2><span class="soft small">An outdoor-gear shop's support assistant · 153 logged requests · 24 test questions</span></div>
-    <p class="verdict"><span>The production model <strong>repeats customers' email addresses</strong> on order questions. The candidate fixes it and gets required facts right 94% of the time instead of 65%, at 25 times the cost per request.</span></p>
+    <div class="sheet-head"><h2>What <code>cerebro demo</code> finds<span class="sim">Simulated demo</span></h2><span class="soft small">A made-up outdoor-gear shop's support assistant on simulated models · 153 logged requests · 24 test questions</span></div>
+    <p class="verdict"><span>In the simulated demo, the production model <strong>repeats customers' email addresses</strong> on order questions. The candidate fixes it and gets required facts right 94% of the time instead of 65%, at 25 times the cost per request.</span></p>
     <div class="cols">
       <section>
         <h3>Production model vs candidate, same 24 questions</h3>
@@ -238,7 +247,7 @@ th,td{padding:10px}
       </section>
     </div>
     <div class="gate"><span>Gate against the agreed bar:</span><span><b>larkspur-careful</b> <span class="pass">PASS</span></span><span><b>larkspur-quick</b> <span class="fail">FAIL</span> <span class="soft">required facts, personal data, 2 of 5 critical cases</span></span></div>
-    <p class="foot">The demo's models are simulated, so these numbers describe the simulation; the point is the shape of the work. Latency p95 0.05 s vs 0.17 s; cost per request $0.00004 vs $0.00114.</p>
+    <p class="foot">Simulated: the demo's models are stand-ins, so these numbers describe the simulation, not real model quality; the point is the shape of the work. Latency p95 0.05 s vs 0.17 s; cost per request $0.00004 vs $0.00114.</p>
   </article>
 </div>
 
@@ -337,9 +346,9 @@ cerebro report larkspur-careful --base larkspur-quick</pre></div>
   <div>
     <div class="install">
       <div class="cmd"><code id="c3">pip install cerebrotrust</code><button class="copy" data-copy="c3">Copy</button></div>
-      <div class="cmd"><code id="c4">cerebro demo</code><button class="copy" data-copy="c4">Copy</button></div>
+      <div class="cmd"><code id="c4">cerebro demo --serve</code><button class="copy" data-copy="c4">Copy</button></div>
     </div>
-    <p style="margin-top:16px"><a href="https://github.com/LucianoAdonis/cerebrotrust#readme">Read the README</a> · <a href="https://github.com/LucianoAdonis/cerebrotrust/blob/main/playbooks/fde-engagement.md">FDE engagement playbook</a></p>
+    <p style="margin-top:16px"><a href="img/report.png">Example report</a> · <a href="https://github.com/LucianoAdonis/cerebrotrust#readme">Read the README</a> · <a href="https://github.com/LucianoAdonis/cerebrotrust/blob/main/playbooks/fde-engagement.md">FDE engagement playbook</a></p>
   </div>
 </div></section>
 </main>
@@ -349,6 +358,7 @@ cerebro report larkspur-careful --base larkspur-quick</pre></div>
   <a href="https://github.com/LucianoAdonis/cerebrotrust">Source</a>
   <a href="https://github.com/LucianoAdonis/cerebrotrust/issues">Issues</a>
   <a href="https://github.com/LucianoAdonis/cerebrotrust/blob/main/CHANGELOG.md">Changelog</a>
+  <a class="promise" href="https://neorgon.org">On the neorgon.org shelf<span aria-hidden="true"> &#8599;</span></a>
 </div></footer>
 
 <script>
